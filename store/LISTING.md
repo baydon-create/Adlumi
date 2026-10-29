@@ -27,7 +27,7 @@ Adlumi turns ad research from endless scrolling into a searchable library with c
 Every ad card in the Meta Ad Library gets a "Running N days" badge and a variation count. Long-running ads are usually the profitable ones, so you can see the winners immediately. Save one ad, or every ad on the page, with one click.
 
 ★ ONE LIBRARY FOR EVERY AD
-Save ads from the Ad Library, or let Adlumi capture sponsored posts automatically while you browse Facebook, Instagram, YouTube, LinkedIn, Reddit, X and Google Search. Each saved ad includes its copy, creative, call to action, landing page and visible engagement.
+Save ads from the Ad Library, or let Adlumi capture sponsored posts automatically while you browse your social feeds and search results. Each saved ad includes its copy, creative, call to action, landing page and visible engagement.
 
 ★ WINNING SCORE
 Every ad gets a 0–100 score that combines how long it has been running, how many variations the advertiser made, engagement growth and reach, so the best ideas rise to the top.
@@ -43,10 +43,10 @@ See modelled ranges for impressions, spend, CPM, CPC, cost per purchase and ROAS
 • Competitor deep dives with funnel maps of every landing page
 
 ★ LANDING PAGE INSIGHTS
-Detect the store platform (Shopify, WooCommerce and others), tracking pixels, apps, prices and offers on a competitor's landing page. For Shopify stores, also see product count, price range and newest products.
+Detect the store platform, tracking pixels, apps, prices and offers on a competitor's landing page, plus product count, price range and newest products for supported stores.
 
 ★ WORKS IN ENGLISH AND ARABIC
-Reads Facebook in English or Arabic and understands prices in USD, EUR, GBP, EGP, SAR and AED.
+Reads ads in English or Arabic and understands prices in the major Western and Middle Eastern currencies.
 
 ★ PRIVATE BY DESIGN
 Your research stays in your browser. No account, no tracking, no data sent to us. Export everything to CSV or JSON whenever you want.
@@ -58,7 +58,7 @@ HOW TO USE
 
 Note: spend and cost figures are estimates built from public signals and industry benchmarks, shown as ranges. Use them to compare competitors, not as exact numbers.
 
-Adlumi is an independent product and is not affiliated with, endorsed by or sponsored by Meta Platforms, Inc., Google, LinkedIn, Reddit or X Corp.
+Adlumi is an independent product and is not affiliated with, endorsed by or sponsored by Meta Platforms, Inc. or any other platform it works with.
 
 Privacy policy: https://baydon-create.github.io/Adlumi/privacy.html
 Support: dr.mohamedbaydon@gmail.com
