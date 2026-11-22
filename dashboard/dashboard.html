@@ -69,6 +69,7 @@
         <span id="result-count"></span>
         <span class="spacer"></span>
         <button class="ghost small" id="export-filtered">Export results (CSV)</button>
+        <button class="ghost small" id="hq-filtered" title="Share these results with the Muhra team hub">📤 Send results to Muhra HQ</button>
       </div>
       <div id="grid" class="grid"></div>
       <div class="load-more"><button class="ghost" id="more" hidden>Load more</button></div>
@@ -120,6 +121,10 @@
         <label class="row"><span>Show “Adlumi ✓” badge on captured ads</span><span class="switch"><input type="checkbox" id="s-badges" /><span></span></span></label>
         <label class="row"><span>Store thumbnails locally (keeps previews after CDN links expire)</span><span class="switch"><input type="checkbox" id="s-thumbs" /><span></span></span></label>
         <div id="s-platforms"></div>
+      </div>
+      <div class="panel">
+        <h3>Muhra HQ</h3>
+        <div id="hq-box"></div>
       </div>
       <div class="panel">
         <h3>Meta Ad Library API</h3>

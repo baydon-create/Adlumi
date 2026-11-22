@@ -3,6 +3,7 @@ import { PLATFORMS, getSettings, saveSettings } from '../src/lib/settings.js';
 import { analyzeLanding } from './analyze.js';
 import * as E from '../src/lib/estimates.js';
 import { renderMarket } from './insights.js';
+import { hqSession, hqLogin, hqLogout, hqSendAds, HQ_APP } from '../src/lib/hq.js';
 
 const DAY = 86400000;
 const PAGE = 60;
@@ -337,7 +338,8 @@ async function openDrawer(id) {
       h('a', { class: 'ghost', href: adLibSearch, target: '_blank', rel: 'noopener' }, 'All their ads in Meta Ad Library ↗'),
       h('button', { class: 'ghost', onclick: (e) => copyText(e.currentTarget, [ad.headline, ad.text].filter(Boolean).join('\n\n')) }, 'Copy ad copy'),
       fav,
-      analyzeBtn
+      analyzeBtn,
+      hqButton([ad])
     ),
     analysisBox,
     h('label', { class: 'field' }, 'Tags (comma separated)', tags),
@@ -700,8 +702,87 @@ function renderInsights() {
   renderMarket($('#market'), marketCtx, ADS);
 }
 
+// ======================= Muhra HQ (team hub) =======================
+const isoOrNull = (t) => (t ? new Date(t).toISOString() : null);
+const round = (x) => (x == null ? null : Math.round(x * 100) / 100);
+async function smallThumb(ad) {
+  try {
+    const blob = await db.getThumb(ad.id).catch(() => null);
+    if (!blob) return null;
+    const bmp = await createImageBitmap(blob);
+    const k = Math.min(1, 360 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/jpeg', 0.72);
+    return url.length < 120_000 ? url : null;
+  } catch { return null; }
+}
+async function hqRow(ad) {
+  const e = est(ad);
+  return {
+    ad_key: ad.id, platform: ad.platform || null, advertiser: ad.advertiser || null, advertiser_url: safeUrl(ad.advertiserUrl) || null,
+    headline: ad.headline || null, body: ad.text || null, cta: ad.cta || null,
+    landing_url: safeUrl(ad.landingUrl) || null, landing_domain: ad.landingDomain || null, media_type: ad.mediaType || null,
+    post_url: safeUrl(ad.postUrl) || null, media_url: safeUrl(ad.mediaUrls?.[0]) || null, thumb: await smallThumb(ad),
+    started_running: ad.startedRunning ? isoOrNull(Date.parse(ad.startedRunning)) : null, active: typeof ad.active === 'boolean' ? ad.active : null,
+    days_running: e.days || null, first_seen: isoOrNull(ad.firstSeen), last_seen: isoOrNull(ad.lastSeen), seen_count: ad.seenCount || 1,
+    winning_score: scoreOf(ad).score,
+    estimates: { spend_lo: round(e.spend?.lo), spend_mid: round(e.spend?.mid), spend_hi: round(e.spend?.hi), daily_mid: round(e.dailySpend?.mid),
+      cpm: round(e.cpm?.mid), roas: round(e.roas?.mid), confidence: e.confidence, method: e.method, industry: e.industry?.label },
+    engagement: ad.extra?.engagement || {}, angles: E.anglesOf(ad), offers: E.offersOf(ad), tags: ad.tags || [], adlumi_notes: ad.notes || null,
+  };
+}
+async function sendToHq(list, btn) {
+  const label = btn ? btn.textContent : '';
+  try {
+    if (!(await hqSession())) { alert('Sign in to Muhra HQ first: Settings → Muhra HQ.'); location.hash = '#settings'; return; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+    const rows = [];
+    for (const ad of list) rows.push(await hqRow(ad));
+    const n = await hqSendAds(rows);
+    if (btn) btn.textContent = `✓ Sent ${n}`;
+  } catch (err) {
+    alert(err.message);
+    if (btn) btn.textContent = label;
+  } finally {
+    if (btn) setTimeout(() => { btn.disabled = false; btn.textContent = label; }, 2500);
+  }
+}
+function hqButton(list) {
+  return h('button', { class: 'ghost', title: 'Share with the Muhra team hub', onclick: (e) => sendToHq(list, e.currentTarget) }, '📤 Send to Muhra HQ');
+}
+async function renderHq() {
+  const box = $('#hq-box'); if (!box) return;
+  const s = await hqSession();
+  if (s) {
+    const favs = ADS.filter((a) => a.favorite);
+    box.replaceChildren(
+      h('p', { class: 'sub' }, `Signed in as ${s.member?.name || 'team member'}. Ads you send appear for the whole team in Muhra HQ → Adlumi ads.`),
+      h('div', { class: 'actions' },
+        h('button', { onclick: (e) => sendToHq(favs, e.currentTarget), disabled: !favs.length }, `📤 Send all favorites (${favs.length})`),
+        h('a', { class: 'ghost', href: HQ_APP, target: '_blank', rel: 'noopener', style: { textDecoration: 'none' } }, 'Open Muhra HQ ↗'),
+        h('button', { class: 'ghost', onclick: async () => { await hqLogout(); renderHq(); } }, 'Sign out')
+      )
+    );
+  } else {
+    const u = h('input', { type: 'text', placeholder: 'username', autocomplete: 'username' });
+    const p = h('input', { type: 'password', placeholder: 'password', autocomplete: 'current-password' });
+    const msg = h('p', { class: 'sub' }, 'Use the same username and password as Muhra HQ. Nothing is sent until you click “Send to Muhra HQ”.');
+    const go = h('button', {}, 'Sign in');
+    go.addEventListener('click', async () => {
+      go.disabled = true; go.textContent = 'Signing in…';
+      try { await hqLogin(u.value, p.value); renderHq(); }
+      catch (err) { msg.textContent = err.message; go.disabled = false; go.textContent = 'Sign in'; }
+    });
+    p.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
+    box.replaceChildren(msg, h('label', { class: 'row' }, h('span', {}, 'Username'), u), h('label', { class: 'row' }, h('span', {}, 'Password'), p), h('div', { class: 'actions' }, go));
+  }
+}
+
 // ======================= settings & data =======================
 async function renderSettings() {
+  renderHq();
   const s = await getSettings();
   $('#s-enabled').checked = !s.paused;
   $('#s-badges').checked = s.badges;
@@ -744,6 +825,7 @@ function bindSettings() {
   $('#export-json').addEventListener('click', () => download('adlumi-ads.json', JSON.stringify(ADS, null, 2), 'application/json'));
   $('#export-csv').addEventListener('click', () => download('adlumi-ads.csv', toCsv(ADS), 'text/csv'));
   $('#export-filtered').addEventListener('click', () => download('adlumi-results.csv', toCsv(filtered), 'text/csv'));
+  const hqf = $('#hq-filtered'); if (hqf) hqf.addEventListener('click', (e) => { if (filtered.length > 100 && !confirm(`Send ${filtered.length} ads to Muhra HQ?`)) return; sendToHq(filtered.slice(0, 300), e.currentTarget); });
   $('#import').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
