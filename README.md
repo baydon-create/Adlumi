@@ -1,5 +1,7 @@
 # Adlumi: competitor ad research for Chrome
 
+**[Install Adlumi from the Chrome Web Store](https://chromewebstore.google.com/detail/adlumi-%E2%80%93-competitor-ad-re/lfnhalokfagkgmcmnimicckecfkeedai)**
+
 An ad research tool that runs entirely in your browser. As you browse, it saves every ad you scroll past into a searchable library. It also adds research tools to the Meta Ad Library.
 
 ## Features
@@ -91,5 +93,9 @@ Everything needed for the submission is in this repo:
 | Promo video (1080p, 57 s) and the script that renders it | `store/adlumi-promo.mp4`, `scripts/promo-video/` |
 | Website + privacy policy (GitHub Pages) | `docs/` → enable *Settings → Pages → Deploy from branch → main → /docs* |
 
-After the store approves the extension, point the "Coming soon" button in `docs/index.html` at the store link (see the comment there).
+The live listing is at https://chromewebstore.google.com/detail/adlumi-%E2%80%93-competitor-ad-re/lfnhalokfagkgmcmnimicckecfkeedai.
 For every update: bump `version` in `manifest.json`, run `./scripts/package.sh`, and upload the new zip.
+
+## License
+
+The source code is released under the [MIT License](LICENSE). The promo video's voiceover (`store/adlumi-promo.mp4`) is used under its own commercial license and is not covered by the MIT License.
