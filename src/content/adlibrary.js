@@ -105,13 +105,13 @@
     styled = true;
     const s = document.createElement('style');
     s.textContent = `
-      .adspy-lib-bar{display:flex;gap:6px;align-items:center;padding:6px 8px;margin:0 0 6px;border-radius:8px;background:#f3f0ff;font:600 12px system-ui,sans-serif;color:#2b1d72}
-      .adspy-lib-bar .pill{padding:3px 8px;border-radius:999px;background:#fff;border:1px solid #d8d0ff}
-      .adspy-lib-bar .pill.hot{background:#ffefe0;border-color:#ffc58f;color:#8a3b00}
-      .adspy-lib-bar button{margin-left:auto;cursor:pointer;border:0;border-radius:6px;padding:5px 10px;background:#6d4aff;color:#fff;font:600 12px system-ui}
-      .adspy-lib-bar button.saved{background:#e9e4ff;color:#3b2a8f}
+      .adspy-lib-bar{display:flex;gap:6px;align-items:center;padding:6px 8px;margin:0 0 6px;border-radius:8px;background:#eef3ff;font:600 12px system-ui,sans-serif;color:#0a0e1a}
+      .adspy-lib-bar .pill{padding:3px 8px;border-radius:999px;background:#fff;border:1px solid #c9d8ff}
+      .adspy-lib-bar .pill.hot{background:#2563eb;border-color:#2563eb;color:#fff}
+      .adspy-lib-bar button{margin-left:auto;cursor:pointer;border:0;border-radius:6px;padding:5px 10px;background:#2563eb;color:#fff;font:600 12px system-ui}
+      .adspy-lib-bar button.saved{background:#fff;color:#1d4ed8;box-shadow:inset 0 0 0 1px #c9d8ff}
       #adspy-save-all[disabled]{opacity:.7;cursor:default}
-      #adspy-save-all{position:fixed;right:20px;bottom:20px;z-index:2147483000;border:0;border-radius:999px;padding:12px 18px;background:#6d4aff;color:#fff;font:700 13px system-ui;box-shadow:0 6px 20px rgba(60,30,180,.35);cursor:pointer}`;
+      #adspy-save-all{position:fixed;right:20px;bottom:20px;z-index:2147483000;border:0;border-radius:10px;padding:12px 18px;background:#0a0e1a;color:#fff;font:600 13px system-ui;box-shadow:0 8px 24px rgba(10,14,26,.3);cursor:pointer}`;
     document.documentElement.appendChild(s);
   }
 
@@ -142,7 +142,7 @@
     if (days != null) {
       const pill = document.createElement('span');
       pill.className = `pill${days >= 30 ? ' hot' : ''}`;
-      pill.textContent = `${days >= 30 ? '🔥 ' : '🕒 '}Running ${days} day${days === 1 ? '' : 's'}`;
+      pill.textContent = `Running ${days} day${days === 1 ? '' : 's'}`;
       pill.title = 'Long-running ads are usually profitable ones';
       bar.appendChild(pill);
     }

@@ -8,10 +8,10 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><img src="../icons/icon48.png" alt="" /> Adlumi</div>
-    <label class="switch" title="Pause / resume capture everywhere">
+    <div class="brand wordmark">Adlumi<b>.</b></div>
+    <label class="capture" title="Pause / resume capture everywhere"><span>Capture</span><span class="switch">
       <input type="checkbox" id="enabled" />
-      <span></span>
+      <span></span></span>
     </label>
   </header>
 
@@ -27,7 +27,7 @@
   </section>
 
   <form id="search" class="search">
-    <input id="q" type="search" placeholder="Search saved ads (advertiser, copy, domain)…" />
+    <input id="q" type="search" placeholder="Search saved ads" />
   </form>
 
   <h3>Recently seen</h3>
@@ -35,7 +35,7 @@
 
   <footer>
     <button id="open" class="primary">Open dashboard</button>
-    <button id="library" class="ghost" title="Open the Meta Ad Library">Ad Library ↗</button>
+    <button id="library" class="ghost" title="Open the Meta Ad Library">Meta Ad Library <i class="i i-arrow"></i></button>
   </footer>
   <script type="module" src="popup.js"></script>
 </body>

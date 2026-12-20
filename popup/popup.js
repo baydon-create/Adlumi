@@ -46,7 +46,7 @@ async function init() {
   const recent = await recentAds(6);
   const list = $('recent');
   if (!recent.length) {
-    list.innerHTML = '<li class="empty">No ads yet — scroll Facebook, Instagram, YouTube, LinkedIn, Reddit, X or Google and they will appear here.</li>';
+    list.innerHTML = '<li class="empty">No ads yet. Scroll Facebook, Instagram, YouTube, LinkedIn, Reddit, X or Google and they will show up here.</li>';
   }
   for (const ad of recent) {
     const li = document.createElement('li');

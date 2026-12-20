@@ -10,20 +10,21 @@
 </head>
 <body>
   <aside class="nav">
-    <div class="brand"><img src="../icons/icon48.png" alt="" /> Adlumi</div>
-    <button data-view="library" class="active">🗂️ Ad Library <em id="nav-count"></em></button>
-    <button data-view="search">🔎 Meta Ad Search</button>
-    <button data-view="insights">📊 Market Intelligence</button>
-    <button data-view="settings">⚙️ Settings</button>
-    <div class="nav-foot">Data stays in your browser.</div>
+    <div class="brand wordmark">Adlumi<b>.</b></div>
+    <button data-view="library" class="active"><i class="i i-library"></i>Ad Library <em id="nav-count"></em></button>
+    <button data-view="search"><i class="i i-search"></i>Meta Ad Search</button>
+    <button data-view="insights"><i class="i i-chart"></i>Market Intelligence</button>
+    <button data-view="settings"><i class="i i-sliders"></i>Settings</button>
+    <div class="nav-foot">Everything you save stays in this browser.</div>
   </aside>
 
   <main>
     <!-- ================= LIBRARY ================= -->
     <section id="view-library" class="view">
+      <div class="page-head"><h2>Ad Library</h2></div>
       <div id="welcome" class="welcome" hidden>
-        <h2>Welcome to Adlumi 👋</h2>
-        <p>Browse Facebook, Instagram, YouTube, LinkedIn, Reddit, X or Google Search as usual — every ad you scroll past is saved here automatically with its copy, creative, CTA and landing page. On the <a href="https://www.facebook.com/ads/library/" target="_blank" rel="noopener">Meta Ad Library</a> you get "days running" badges and one-click saving.</p>
+        <h4>Browse as usual. Adlumi saves the ads.</h4>
+        <p>Every ad you scroll past on Facebook, Instagram, YouTube, LinkedIn, Reddit, X or Google Search lands here with its copy, creative, CTA and landing page. On the <a href="https://www.facebook.com/ads/library/" target="_blank" rel="noopener">Meta Ad Library</a> you also get days-running badges and one-click saving.</p>
         <button class="ghost" id="welcome-close">Got it</button>
       </div>
 
@@ -39,7 +40,7 @@
         </select>
         <select id="f-cta"><option value="">Any CTA</option></select>
         <select id="f-sort">
-          <option value="score">⚡ Winning score</option>
+          <option value="score">Winning score</option>
           <option value="spend">Est. spend</option>
           <option value="engagement">Engagement / day</option>
           <option value="lastSeen">Recently seen</option>
@@ -69,7 +70,7 @@
         <span id="result-count"></span>
         <span class="spacer"></span>
         <button class="ghost small" id="export-filtered">Export results (CSV)</button>
-        <button class="ghost small" id="hq-filtered" title="Share these results with the Muhra team hub">📤 Send results to Muhra HQ</button>
+        <button class="ghost small" id="hq-filtered" hidden title="Share these results with the Muhra team hub"><i class="i i-send"></i>Send results to Muhra HQ</button>
       </div>
       <div id="grid" class="grid"></div>
       <div class="load-more"><button class="ghost" id="more" hidden>Load more</button></div>
@@ -78,7 +79,7 @@
     <!-- ================= META AD LIBRARY API ================= -->
     <section id="view-search" class="view" hidden>
       <h2>Search the Meta Ad Library</h2>
-      <p class="sub">Searches Meta's official <a href="https://www.facebook.com/ads/library/api/" target="_blank" rel="noopener">Ad Library API</a> with your own access token (add it in Settings). Meta only returns commercial ads that were delivered in the EU/UK; political &amp; issue ads are returned for every country. For anything else, use the <a href="https://www.facebook.com/ads/library/" target="_blank" rel="noopener">Ad Library website</a> — Adlumi adds save buttons there.</p>
+      <p class="sub">Searches Meta's official <a href="https://www.facebook.com/ads/library/api/" target="_blank" rel="noopener">Ad Library API</a> with your own access token (add it in Settings). Meta only returns commercial ads that were delivered in the EU/UK; political &amp; issue ads are returned for every country. For anything else, use the <a href="https://www.facebook.com/ads/library/" target="_blank" rel="noopener">Ad Library website</a>. Adlumi adds save buttons there.</p>
       <form id="api-form" class="filters">
         <input id="api-q" type="search" placeholder="Keyword or brand, e.g. &quot;protein powder&quot;" required />
         <input id="api-country" type="text" value="DE,FR,IT,ES,NL" title="Comma-separated ISO country codes" />
@@ -107,7 +108,7 @@
 
     <!-- ================= INSIGHTS ================= -->
     <section id="view-insights" class="view" hidden>
-      <h2>Market intelligence</h2>
+      <h2>Market Intelligence</h2>
       <p class="sub">Scope the market by keyword, platform or industry, then see who dominates spend, which ads are winning, and which angles, offers, formats and hooks over-index in winners. Spend and cost figures are modelled ranges. Open any ad to see exactly how they were estimated.</p>
       <div id="market"></div>
     </section>
@@ -118,11 +119,11 @@
       <div class="panel">
         <h3>Capture</h3>
         <label class="row"><span>Capture ads automatically</span><span class="switch"><input type="checkbox" id="s-enabled" /><span></span></span></label>
-        <label class="row"><span>Show “Adlumi ✓” badge on captured ads</span><span class="switch"><input type="checkbox" id="s-badges" /><span></span></span></label>
+        <label class="row"><span>Show the Adlumi badge on captured ads</span><span class="switch"><input type="checkbox" id="s-badges" /><span></span></span></label>
         <label class="row"><span>Store thumbnails locally (keeps previews after CDN links expire)</span><span class="switch"><input type="checkbox" id="s-thumbs" /><span></span></span></label>
         <div id="s-platforms"></div>
       </div>
-      <div class="panel">
+      <div class="panel" id="hq-panel" hidden>
         <h3>Muhra HQ</h3>
         <div id="hq-box"></div>
       </div>
