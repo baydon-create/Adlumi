@@ -3,7 +3,10 @@ import { PLATFORMS, getSettings, saveSettings } from '../src/lib/settings.js';
 import { analyzeLanding } from './analyze.js';
 import * as E from '../src/lib/estimates.js';
 import { renderMarket } from './insights.js';
-import { hqSession, hqLogin, hqLogout, hqSendAds, HQ_APP } from '../src/lib/hq.js';
+import { TEAM_BUILD } from '../src/lib/build.js';
+// Muhra HQ only exists in the team build; the store package ships without hq.js.
+const HQ = TEAM_BUILD ? await import('../src/lib/hq.js') : null;
+const { hqSession, hqLogin, hqLogout, hqSendAds, HQ_APP } = HQ || {};
 
 const DAY = 86400000;
 const PAGE = 60;
@@ -756,10 +759,11 @@ async function sendToHq(list, btn) {
   }
 }
 function hqButton(list) {
+  if (!HQ) return null;
   return h('button', { class: 'ghost', title: 'Share with the Muhra team hub', onclick: (e) => sendToHq(list, e.currentTarget) }, icon('send'), 'Send to Muhra HQ');
 }
 async function renderHq() {
-  const box = $('#hq-box'); if (!box) return;
+  const box = $('#hq-box'); if (!box || !HQ) return;
   const s = await hqSession();
   if (s) {
     const favs = ADS.filter((a) => a.favorite);
@@ -831,6 +835,7 @@ function bindSettings() {
   $('#export-json').addEventListener('click', () => download('adlumi-ads.json', JSON.stringify(ADS, null, 2), 'application/json'));
   $('#export-csv').addEventListener('click', () => download('adlumi-ads.csv', toCsv(ADS), 'text/csv'));
   $('#export-filtered').addEventListener('click', () => download('adlumi-results.csv', toCsv(filtered), 'text/csv'));
+  if (HQ) { $('#hq-filtered').hidden = false; $('#hq-panel').hidden = false; } else { $('#hq-filtered').remove(); $('#hq-panel').remove(); }
   const hqf = $('#hq-filtered'); if (hqf) hqf.addEventListener('click', (e) => { if (filtered.length > 100 && !confirm(`Send ${filtered.length} ads to Muhra HQ?`)) return; sendToHq(filtered.slice(0, 300), e.currentTarget); });
   $('#import').addEventListener('change', async (e) => {
     const file = e.target.files[0];

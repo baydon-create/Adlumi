@@ -87,7 +87,7 @@ Everything needed for the submission is in this repo:
 
 | What | Where |
 |---|---|
-| Upload package | `./scripts/package.sh` → `dist/adlumi-<version>.zip` (extension files only) |
+| Upload package | `./scripts/package.sh` → `dist/adlumi-<version>.zip` (extension files only, public build without Muhra HQ) |
 | Listing text, permission justifications, data-use answers, reviewer notes | `store/LISTING.md` |
 | Icon, 5 screenshots (1280×800), promo tiles (440×280, 1400×560) | `store/assets/`, regenerated from the real extension by `node scripts/store-assets.mjs` |
 | Promo video (1080p, 57 s) and the script that renders it | `store/adlumi-promo.mp4`, `scripts/promo-video/` |
@@ -95,6 +95,8 @@ Everything needed for the submission is in this repo:
 
 The live listing is at https://chromewebstore.google.com/detail/adlumi-%E2%80%93-competitor-ad-re/lfnhalokfagkgmcmnimicckecfkeedai.
 For every update: bump `version` in `manifest.json`, run `./scripts/package.sh`, and upload the new zip.
+
+**Muhra HQ is team-only.** The repo itself is the team build (`TEAM_BUILD = true` in `src/lib/build.js`): load it unpacked to get the Muhra HQ sign-in and Send buttons. `package.sh` switches the flag off and removes `src/lib/hq.js`, and refuses to build if any Muhra HQ code is left, so the store version never contacts it and the privacy policy stays accurate.
 
 ## License
 
