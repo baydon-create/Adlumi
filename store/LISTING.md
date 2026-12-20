@@ -74,7 +74,7 @@ Support: dr.mohamedbaydon@gmail.com
 | Field | File | Size |
 |---|---|---|
 | Store icon | `icon-128.png` | 128×128 (96×96 artwork + 16 px padding) |
-| Screenshots (upload in this order) | `screenshot-1-adlibrary.png` … `screenshot-5-settings.png` | 1280×800 |
+| Screenshots (upload in this order) | `screenshot-1-library.png`, `screenshot-2-adlibrary.png`, `screenshot-3-estimates.png`, `screenshot-4-market.png`, `screenshot-5-competitor.png` | 1280×800 |
 | Small promo tile | `promo-small-440x280.png` | 440×280 |
 | Marquee promo tile | `promo-marquee-1400x560.png` | 1400×560 |
 
