@@ -4,7 +4,10 @@ import { analyzeLanding } from './analyze.js';
 import * as E from '../src/lib/estimates.js';
 import { renderMarket } from './insights.js';
 import { COUNTRIES, CURRENCIES, RATES_DATE, countryName, currencyForCountry, defaultPerUsd, formatMoney, fromUsd, resolveSettings } from '../src/lib/currency.js';
-import { hqSession, hqLogin, hqLogout, hqSendAds, HQ_APP } from '../src/lib/hq.js';
+import { TEAM_BUILD } from '../src/lib/build.js';
+// Muhra HQ only exists in the team build; the store package ships without hq.js.
+const HQ = TEAM_BUILD ? await import('../src/lib/hq.js') : null;
+const { hqSession, hqLogin, hqLogout, hqSendAds, HQ_APP } = HQ || {};
 
 const DAY = 86400000;
 const PAGE = 60;
@@ -16,7 +19,10 @@ function h(tag, props = {}, ...children) {
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') node.className = v;
-    else if (k === 'style') for (const [p, x] of Object.entries(v)) p.startsWith('--') ? node.style.setProperty(p, x) : (node.style[p] = x);
+    else if (k === 'style') {
+      if (typeof v === 'string') node.setAttribute('style', v);
+      else for (const [p, val] of Object.entries(v)) p.startsWith('--') ? node.style.setProperty(p, val) : (node.style[p] = val);
+    }
     else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
     else node.setAttribute(k, v === true ? '' : v);
   }
@@ -25,6 +31,7 @@ function h(tag, props = {}, ...children) {
 }
 
 // replaceChildren() would render null/false/'' as text; skip them like h() does.
+const icon = (name) => h('i', { class: `i i-${name}`, 'aria-hidden': 'true' });
 const setChildren = (node, ...children) => node.replaceChildren(...children.flat().filter((c) => c != null && c !== false && c !== ''));
 
 const fmtDate = (ts) => (ts ? new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—');
@@ -60,7 +67,7 @@ function runningLabel(ad) {
   if (ad.startedRunning) {
     const verb = ad.active === false ? 'Ran' : 'Running';
     const more = E.isStale(ad) && ad.active !== false ? '+' : ''; // not seen lately: at least this long
-    return { text: `${d >= 30 ? '🔥 ' : ''}${verb} ${d}d${more}`, hot: d >= 30 };
+    return { text: `${verb} ${d}d${more}`, hot: d >= 30 };
   }
   return d > 1 ? { text: `Seen over ${d}d`, hot: d >= 14 } : null;
 }
@@ -164,7 +171,7 @@ function renderMore() {
       h('div', { class: 'empty-state' },
         ADS.length
           ? 'No ads match these filters.'
-          : 'No ads yet. Scroll your Facebook, Instagram, YouTube, LinkedIn, Reddit or X feed — or run a Google search — and captured ads show up here.')
+          : 'No ads yet. Scroll your Facebook, Instagram, YouTube, LinkedIn, Reddit or X feed, or run a Google search, and captured ads show up here.')
     );
   }
   next.forEach((ad) => grid.append(card(ad)));
@@ -195,17 +202,18 @@ function card(ad, { onSave } = {}) {
     img.onload = () => thumb.querySelector('.ph')?.remove();
     thumb.prepend(img);
   });
-  thumb.append(h('span', { class: 'chip', style: { background: platform.color } }, platform.label));
+  thumb.append(h('span', { class: 'chip', style: `--pc:${platform.color}` }, platform.label));
   if (ad.mediaType && ad.mediaType !== 'text') thumb.append(h('span', { class: 'fmt' }, ad.mediaType));
 
   if (onSave) {
-    thumb.append(h('button', { class: 'star', title: 'Save to library', onclick: (e) => (e.stopPropagation(), onSave(e.currentTarget)) }, '＋'));
+    thumb.append(h('button', { class: 'star', title: 'Save to library', onclick: (e) => (e.stopPropagation(), onSave(e.currentTarget)) }, icon('plus')));
   } else {
-    const star = h('button', { class: `star${ad.favorite ? ' on' : ''}`, title: 'Favorite' }, '★');
+    const star = h('button', { class: `star${ad.favorite ? ' on' : ''}`, title: 'Favorite' }, icon(ad.favorite ? 'star-fill' : 'star'));
     star.addEventListener('click', async (e) => {
       e.stopPropagation();
       ad.favorite = !ad.favorite;
       star.classList.toggle('on', ad.favorite);
+      star.replaceChildren(icon(ad.favorite ? 'star-fill' : 'star'));
       await db.saveUserFields(ad);
     });
     thumb.append(star);
@@ -216,16 +224,16 @@ function card(ad, { onSave } = {}) {
   const e = est(ad);
   const eng = E.engagementStats(ad);
   const meta = h('div', { class: 'meta' },
-    h('span', { class: `score s${score >= 70 ? 'hi' : score >= 45 ? 'mid' : 'lo'}`, title: 'Winning score (0–100)' }, `⚡ ${score}`),
+    h('span', { class: `score s${score >= 70 ? 'hi' : score >= 45 ? 'mid' : 'lo'}`, title: 'Winning score (0–100)' }, String(score)),
     e.spend && (e.confidenceScore < 0.25
       ? h('span', { class: 'pill weak', title: 'No public reach data for this ad. This is a rough guess from how long it has run.' }, `Spend guess ${money(e.spend.lo)}–${money(e.spend.hi)}`)
       : h('span', { class: 'pill', title: `Estimated spend ${money(e.spend.lo)}–${money(e.spend.hi)} · ${e.confidence} confidence` }, `Est. ${money(e.spend.mid)} spent`)),
-    eng.hasData && h('span', { class: 'pill', title: 'Visible engagements' }, `💬 ${num(eng.total)}`),
+    eng.hasData && h('span', { class: 'pill', title: 'Visible engagements' }, `${num(eng.total)} engagements`),
     running && h('span', { class: `pill${running.hot ? ' hot' : ''}` }, running.text),
     !onSave && (ad.seenCount || 1) > 1 && h('span', { class: 'pill', title: 'Times you were shown this ad' }, `Seen ×${ad.seenCount}`),
     ad.cta && h('span', { class: 'pill cta' }, ad.cta),
     ad.landingDomain && h('span', { class: 'pill' }, ad.landingDomain),
-    ad.extra?.keyword && h('span', { class: 'pill', title: 'Search keyword' }, `🔑 ${ad.extra.keyword}`),
+    ad.extra?.keyword && h('span', { class: 'pill', title: 'Search keyword' }, `“${ad.extra.keyword}”`),
     ad.active === false && h('span', { class: 'pill' }, 'Inactive')
   );
 
@@ -235,7 +243,7 @@ function card(ad, { onSave } = {}) {
       h('div', { class: 'adv' }, ad.advertiser || ad.landingDomain || 'Unknown advertiser'),
       h('div', { class: 'copy' }, ad.headline ? `${ad.headline} — ${ad.text || ''}` : ad.text || ''),
       meta,
-      !onSave && h('div', { class: 'pill', style: { justifySelf: 'start', background: 'none', padding: 0 } }, `Found ${fmtDate(ad.firstSeen)}`)
+      !onSave && h('div', { class: 'found' }, `Found ${fmtDate(ad.firstSeen)}`)
     )
   );
 }
@@ -282,7 +290,7 @@ async function openDrawer(id) {
   const analysisBox = h('div', { class: 'analysis', hidden: !ad.extra?.landing });
   if (ad.extra?.landing) renderAnalysis(analysisBox, ad.extra.landing);
 
-  const analyzeBtn = h('button', { class: 'ghost', disabled: !safeUrl(ad.landingUrl) }, '🔬 Analyze landing page');
+  const analyzeBtn = h('button', { class: 'ghost', disabled: !safeUrl(ad.landingUrl) }, icon('scan'), 'Analyze landing page');
   analyzeBtn.addEventListener('click', async () => {
     analyzeBtn.disabled = true;
     analyzeBtn.textContent = 'Analyzing…';
@@ -297,7 +305,7 @@ async function openDrawer(id) {
       analysisBox.replaceChildren(`Could not analyze: ${err.message}`);
     }
     analyzeBtn.disabled = false;
-    analyzeBtn.textContent = '🔬 Re-analyze landing page';
+    analyzeBtn.replaceChildren(icon('scan'), 'Re-analyze landing page');
   });
 
   const adLibSearch = `https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=ALL&search_type=keyword_unordered&q=${encodeURIComponent(ad.advertiser || ad.landingDomain || '')}`;
@@ -311,10 +319,11 @@ async function openDrawer(id) {
   notes.value = ad.notes || '';
   notes.addEventListener('change', () => ((ad.notes = notes.value), save()));
 
-  const fav = h('button', { class: 'ghost' }, ad.favorite ? '★ Favorited' : '☆ Favorite');
+  const favLabel = () => (ad.favorite ? [icon('star-fill'), 'Favorited'] : [icon('star'), 'Favorite']);
+  const fav = h('button', { class: 'ghost' }, favLabel());
   fav.addEventListener('click', () => {
     ad.favorite = !ad.favorite;
-    fav.textContent = ad.favorite ? '★ Favorited' : '☆ Favorite';
+    fav.replaceChildren(...favLabel());
     save();
   });
 
@@ -326,12 +335,12 @@ async function openDrawer(id) {
 
   setChildren(drawer,
     h('header', {},
-      h('span', { class: 'pill', style: { background: platform.color, color: '#fff' } }, platform.label),
+      h('span', { class: 'pill', style: `--pc:${platform.color}` }, platform.label),
       h('h2', {}, ad.advertiser || ad.landingDomain || 'Unknown advertiser'),
-      h('button', { class: 'close', title: 'Close', onclick: closeDrawer }, '✕')
+      h('button', { class: 'close', title: 'Close', onclick: closeDrawer }, icon('x'))
     ),
     urls.length ? gallery : null,
-    ad.headline && h('h3', { style: { textTransform: 'none', fontSize: '15px', color: 'var(--text)' } }, ad.headline),
+    ad.headline && h('div', { class: 'headline' }, ad.headline),
     ad.text && h('div', { class: 'adtext' }, ad.text),
     performanceSection(ad, onIndustry),
     engagementSection(ad),
@@ -364,7 +373,7 @@ async function openDrawer(id) {
       h('button', { class: 'ghost', onclick: (e) => copyText(e.currentTarget, [ad.headline, ad.text].filter(Boolean).join('\n\n')) }, 'Copy ad copy'),
       fav,
       analyzeBtn,
-      hqSignedIn && hqButton([ad])
+      hqButton([ad])
     ),
     analysisBox,
     h('label', { class: 'field' }, 'Tags (comma separated)', tags),
@@ -486,7 +495,7 @@ function audienceSection(ad) {
     t && h('div', { class: 'tags' },
       t.ages && h('span', { class: 'pill' }, `Targeted ages: ${t.ages}`),
       t.gender && h('span', { class: 'pill' }, `Gender: ${t.gender}`),
-      ...(t.locations || []).slice(0, 8).map((l) => h('span', { class: 'pill' }, `📍 ${l}`)),
+      ...(t.locations || []).slice(0, 8).map((l) => h('span', { class: 'pill' }, l)),
       t.payer && h('span', { class: 'pill' }, `Paid by: ${t.payer}`)),
     a?.ages && h('div', { class: 'bars' }, list(a.ages).map(([k, v]) =>
       h('div', { class: 'bar' }, h('div', { class: 'label' }, h('i', { style: { width: `${(v / sum(a.ages)) * 100}%` } }), h('span', {}, k)), h('b', {}, pct(v / sum(a.ages), 0))))),
@@ -729,7 +738,7 @@ async function apiSearch(more = false) {
 // ======================= insights =======================
 const marketCtx = {
   marketNote, settings: () => SETTINGS, currency: () => SETTINGS.displayCurrency,
-  h, setChildren, openDrawer, showDrawer, closeDrawer, est, scoreOf, fmtDate, money, num, pct, download,
+  h, icon, setChildren, openDrawer, showDrawer, closeDrawer, est, scoreOf, fmtDate, money, num, pct, download,
   toCsvRows: (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\n'),
 };
 function renderInsights() {
@@ -768,41 +777,34 @@ async function hqRow(ad) {
   };
 }
 async function sendToHq(list, btn) {
-  const label = btn ? btn.textContent : '';
+  const label = btn ? [...btn.childNodes].map((n) => n.cloneNode(true)) : [];
   try {
     if (!(await hqSession())) { alert('Sign in to Muhra HQ first: Settings → Muhra HQ.'); closeDrawer(); show('settings'); return; }
     if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
     const rows = [];
     for (const ad of list) rows.push(await hqRow(ad));
     const n = await hqSendAds(rows);
-    if (btn) btn.textContent = `✓ Sent ${n}`;
+    if (btn) btn.textContent = `Sent ${n}`;
   } catch (err) {
     alert(err.message);
-    if (btn) btn.textContent = label;
+    if (btn) btn.replaceChildren(...label);
   } finally {
-    if (btn) setTimeout(() => { btn.disabled = false; btn.textContent = label; }, 2500);
+    if (btn) setTimeout(() => { btn.disabled = false; btn.replaceChildren(...label.map((n) => n.cloneNode(true))); }, 2500);
   }
 }
-// Muhra HQ is one team's private hub, so its buttons stay hidden for everyone who isn't signed in to it.
-let hqSignedIn = false;
-async function syncHq() {
-  hqSignedIn = !!(await hqSession());
-  $('#hq-filtered').hidden = !hqSignedIn;
-}
 function hqButton(list) {
-  return h('button', { class: 'ghost', title: 'Share with the Muhra team hub', onclick: (e) => sendToHq(list, e.currentTarget) }, '📤 Send to Muhra HQ');
+  if (!HQ) return null;
+  return h('button', { class: 'ghost', title: 'Share with the Muhra team hub', onclick: (e) => sendToHq(list, e.currentTarget) }, icon('send'), 'Send to Muhra HQ');
 }
 async function renderHq() {
-  const box = $('#hq-box'); if (!box) return;
-  await syncHq();
+  const box = $('#hq-box'); if (!box || !HQ) return;
   const s = await hqSession();
   if (s) {
-    $('#hq-panel').open = true;
     const favs = ADS.filter((a) => a.favorite);
     box.replaceChildren(
       h('p', { class: 'sub' }, `Signed in as ${s.member?.name || 'team member'}. Ads you send appear for the whole team in Muhra HQ → Adlumi ads.`),
       h('div', { class: 'actions' },
-        h('button', { onclick: (e) => sendToHq(favs, e.currentTarget), disabled: !favs.length }, `📤 Send all favorites (${favs.length})`),
+        h('button', { class: 'primary', onclick: (e) => sendToHq(favs, e.currentTarget), disabled: !favs.length }, icon('send'), `Send all favorites (${favs.length})`),
         h('a', { class: 'ghost', href: HQ_APP, target: '_blank', rel: 'noopener', style: { textDecoration: 'none' } }, 'Open Muhra HQ ↗'),
         h('button', { class: 'ghost', onclick: async () => { await hqLogout(); renderHq(); } }, 'Sign out')
       )
@@ -811,7 +813,7 @@ async function renderHq() {
     const u = h('input', { type: 'text', placeholder: 'username', autocomplete: 'username' });
     const p = h('input', { type: 'password', placeholder: 'password', autocomplete: 'current-password' });
     const msg = h('p', { class: 'sub' }, 'Use the same username and password as Muhra HQ. Nothing is sent until you click “Send to Muhra HQ”.');
-    const go = h('button', {}, 'Sign in');
+    const go = h('button', { class: 'primary' }, 'Sign in');
     go.addEventListener('click', async () => {
       go.disabled = true; go.textContent = 'Signing in…';
       try { await hqLogin(u.value, p.value); renderHq(); }
@@ -891,6 +893,7 @@ function bindSettings() {
   $('#export-json').addEventListener('click', () => download('adlumi-ads.json', JSON.stringify(ADS, null, 2), 'application/json'));
   $('#export-csv').addEventListener('click', () => download('adlumi-ads.csv', toCsv(ADS), 'text/csv'));
   $('#export-filtered').addEventListener('click', () => download('adlumi-results.csv', toCsv(filtered), 'text/csv'));
+  if (HQ) { $('#hq-filtered').hidden = false; $('#hq-panel').hidden = false; } else { $('#hq-filtered').remove(); $('#hq-panel').remove(); }
   const hqf = $('#hq-filtered'); if (hqf) hqf.addEventListener('click', (e) => { const list = filtered.slice(0, 300); if (list.length > 100 && !confirm(`Send ${filtered.length > 300 ? `the first 300 of ${filtered.length}` : list.length} ads to Muhra HQ?`)) return; sendToHq(list, e.currentTarget); });
   $('#import').addEventListener('change', async (e) => {
     const file = e.target.files[0];
@@ -1014,7 +1017,6 @@ async function boot() {
   });
 
   await loadSettings();
-  await syncHq();
   showMarketNote();
   await refresh();
   routeHash();

@@ -269,10 +269,10 @@ export function renderMarket(root, ctx, ads = latestAds) {
     [C.money(totalSpend), `Est. spend to date (${C.money(totalLo)}–${C.money(totalHi)})`],
     [`${Math.round(median(rows.map((r) => r.days)))}d`, 'Median days running'],
     [Math.round(avg(rows.map((r) => r.score))), 'Avg winning score'],
-  ].map(([v, l]) => h('div', { class: 'kpi' }, h('b', {}, v), h('span', {}, l))));
+  ].map(([v, l]) => h('div', { class: 'kpi' }, h('b', { class: String(v).length > 7 ? 'long' : null }, v), h('span', {}, l))));
 
   if (!rows.length) {
-    setChildren(body, C.marketNote(), kpis, h('div', { class: 'panel sub' }, ads.length ? 'Nothing matches this scope.' : 'No ads yet — browse your feeds or the Meta Ad Library to build your market dataset.'));
+    setChildren(body, C.marketNote(), kpis, h('div', { class: 'panel sub' }, ads.length ? 'Nothing matches this scope.' : 'No ads yet. Browse your feeds or the Meta Ad Library to build your market dataset.'));
     return;
   }
 
@@ -345,7 +345,7 @@ export function renderMarket(root, ctx, ads = latestAds) {
     C.marketNote(),
     kpis,
     guessed > rows.length / 2 && h('p', { class: 'notice' }, `${C.pct(guessed / rows.length)} of these ads show no public reach or engagement, so their spend is a rough guess from days running and number of variations. Trust days running, active status and variations more than the money figures here.`),
-    section('Share of voice', 'Competitors ranked by estimated spend in this scope. Click a row for a full competitor breakdown. Spend is modelled — compare advertisers relative to each other rather than reading the amounts literally.',
+    section('Share of voice', 'Competitors ranked by estimated spend in this scope. Click a row for a full competitor breakdown. Spend is modelled, so compare advertisers relative to each other rather than reading the amounts literally.',
       sovTable,
       h('div', { class: 'actions' }, h('button', { class: 'ghost small', onclick: () => exportCompetitors(comps) }, 'Export competitor table (CSV)'))),
     section('Winning ads', 'Highest composite score: longevity, active status, scaling (variations), engagement velocity, reach and how often you see it.', winnersTable),
@@ -370,7 +370,7 @@ export function renderMarket(root, ctx, ads = latestAds) {
     section('Audience (Meta-reported)', null, audienceView(rows)),
     h('div', { class: 'panels' },
       section('Landing domains', null, barList(domains, { onClick: (d) => ((scope.q = d), (root.querySelector('#m-q').value = d), renderMarket(root, C)) })),
-      section('Tech stack & pixels', 'From landing pages you analyzed (🔬 in an ad\'s details).', barList([...tech.entries()].sort((a, b) => b[1] - a[1]), { limit: 15 }))),
+      section('Tech stack & pixels', 'From landing pages you analyzed (Analyze landing page, in an ad\'s details).', barList([...tech.entries()].sort((a, b) => b[1] - a[1]), { limit: 15 }))),
     h('div', { class: 'panels' },
       section('Engagement leaders', 'Fastest-growing engagement, measured between your sightings when possible.', table([
         { label: 'Advertiser', value: (r) => r.ad.advertiser || '?' },
@@ -420,7 +420,7 @@ function openCompetitor(comp, allRows) {
   const libSearch = `https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=ALL&search_type=keyword_unordered&q=${encodeURIComponent(comp.name)}`;
 
   C.showDrawer(
-    h('header', {}, h('span', { class: 'pill' }, 'Competitor'), h('h2', {}, comp.name), h('button', { class: 'close', title: 'Close', onclick: C.closeDrawer }, '✕')),
+    h('header', {}, h('span', { class: 'pill' }, 'Competitor'), h('h2', {}, comp.name), h('button', { class: 'close', title: 'Close', onclick: C.closeDrawer }, C.icon('x'))),
     h('div', { class: 'kpis mini' }, [
       [c.ads, 'Ads saved'],
       [c.active, 'Active'],
@@ -435,7 +435,7 @@ function openCompetitor(comp, allRows) {
     h('h3', {}, 'Formats'), pills(c.formats),
     h('h3', {}, 'Angles'), c.angles.size ? pills(c.angles) : h('div', { class: 'sub' }, 'None detected'),
     h('h3', {}, 'Offers'), c.offers.size ? pills(c.offers) : h('div', { class: 'sub' }, 'None detected'),
-    h('h3', {}, 'Funnel — landing pages'),
+    h('h3', {}, 'Funnel: landing pages'),
     table([
       { label: 'Page', value: (f) => f.key, render: (f) => (/^https?:/.test(f.url || '') ? h('a', { href: f.url, target: '_blank', rel: 'noopener noreferrer' }, f.key) : f.key) },
       { label: 'Ads', value: (f) => f.ads, num: true },
