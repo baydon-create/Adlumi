@@ -5,13 +5,13 @@ const $ = (id) => document.getElementById(id);
 const dashboard = (hash = '') => chrome.tabs.create({ url: chrome.runtime.getURL(`dashboard/dashboard.html${hash}`) });
 
 const SITE_PLATFORM = [
-  [/facebook\.com\/ads\/library/, 'adlibrary'],
-  [/facebook\.com/, 'facebook'],
+  [/^https:\/\/[a-z.]*facebook\.com\/ads\/library/, 'adlibrary'],
+  [/^https:\/\/[a-z.]*facebook\.com/, 'facebook'],
   [/instagram\.com/, 'instagram'],
   [/youtube\.com/, 'youtube'],
   [/linkedin\.com/, 'linkedin'],
   [/reddit\.com/, 'reddit'],
-  [/(x|twitter)\.com/, 'x'],
+  [/^https:\/\/(www\.)?(x|twitter)\.com/, 'x'],
   [/google\.com\/search/, 'google'],
 ];
 
@@ -46,7 +46,7 @@ async function init() {
   const recent = await recentAds(6);
   const list = $('recent');
   if (!recent.length) {
-    list.innerHTML = '<li class="empty">No ads yet — scroll Facebook, Instagram, YouTube, LinkedIn, Reddit, X or Google and they will appear here.</li>';
+    list.innerHTML = '<li class="empty">No ads yet. Scroll Facebook, Instagram, YouTube, LinkedIn, Reddit, X or Google and they will show up here.</li>';
   }
   for (const ad of recent) {
     const li = document.createElement('li');

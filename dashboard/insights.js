@@ -1,6 +1,7 @@
 // Market intelligence: share of voice, competitor deep dives, and what messaging,
 // offers and creative formats correlate with winning (long-running, scaling) ads.
 import * as E from '../src/lib/estimates.js';
+import { fromUsd, priceBands } from '../src/lib/currency.js';
 import { PLATFORMS } from '../src/lib/settings.js';
 
 const DAY = E.DAY;
@@ -29,7 +30,7 @@ function enrich(ads) {
       days: E.runningDays(ad),
       angles: E.anglesOf(ad),
       offers: E.offersOf(ad),
-      prices: E.pricePoints(ad),
+      prices: E.pricePoints(ad, C.settings()),
       spendMid: e.spend?.mid || 0,
       spendLo: e.spend?.lo || 0,
       spendHi: e.spend?.hi || 0,
@@ -62,7 +63,7 @@ function section(title, subtitle, ...body) {
 function table(cols, rows, { onRow, limit = 50, sortIndex = null } = {}) {
   const { h, setChildren } = C;
   let sortBy = sortIndex;
-  let dir = -1;
+  let dir = -1; // numbers start high to low, text A to Z
   const tbody = h('tbody');
   const draw = () => {
     const sorted = sortBy == null ? rows : [...rows].sort((a, b) => {
@@ -75,7 +76,7 @@ function table(cols, rows, { onRow, limit = 50, sortIndex = null } = {}) {
         cols.map((c) => h('td', { class: c.num ? 'num' : '' }, c.render ? c.render(r) : c.value(r))))));
   };
   const head = h('tr', {}, cols.map((c, i) =>
-    h('th', { class: c.num ? 'num' : '', title: 'Sort', onclick: () => { dir = sortBy === i ? -dir : -1; sortBy = i; draw(); } }, c.label)));
+    h('th', { class: c.num ? 'num' : '', title: 'Sort', onclick: () => { dir = sortBy === i ? -dir : c.num ? -1 : 1; sortBy = i; draw(); } }, c.label)));
   draw();
   return rows.length
     ? h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', {}, head), tbody))
@@ -146,7 +147,7 @@ function competitors(rows) {
   const total = rows.reduce((s, r) => s + r.spendMid, 0) || 1;
   return [...by.values()].map((c) => {
     const rs = c.rows;
-    const activeRows = rs.filter((r) => r.ad.active !== false);
+    const activeRows = rs.filter((r) => r.ad.active !== false && !E.isStale(r.ad)); // only ads seen recently count as today's budget
     return {
       ...c,
       ads: rs.length,
@@ -174,13 +175,19 @@ function audience(rows) {
   const genders = new Map();
   const countries = new Map();
   let n = 0;
-  for (const { ad } of rows) {
+  for (const { ad, e } of rows) {
     const a = ad.extra?.audience;
     if (!a) continue;
     n++;
-    for (const [k, v] of Object.entries(a.ages || {})) ages.set(k, (ages.get(k) || 0) + v);
-    for (const [k, v] of Object.entries(a.genders || {})) genders.set(k, (genders.get(k) || 0) + v);
-    for (const [k, v] of Object.entries(a.countries || {})) countries.set(k, (countries.get(k) || 0) + v);
+    // EU ads report people reached, political ads report shares (0–1). Shares are turned into
+    // impressions so the two can be added up.
+    const add = (map, obj) => {
+      const k = E.isShares(obj) ? e.impressions?.mid || 1 : 1;
+      for (const [key, v] of Object.entries(obj || {})) map.set(key, (map.get(key) || 0) + v * k);
+    };
+    add(ages, a.ages);
+    add(genders, a.genders);
+    add(countries, a.countries);
   }
   return { n, ages, genders, countries };
 }
@@ -191,13 +198,14 @@ function audienceView(rows) {
   if (!a.n) return h('div', { class: 'sub' }, 'Audience data comes from Meta Ad Library API results for ads delivered in the EU (search them in "Meta Ad Search" and save them). No such ads in this scope yet.');
   const sum = (m) => [...m.values()].reduce((x, y) => x + y, 0) || 1;
   const ageOrder = ['13-17', '18-24', '25-34', '35-44', '45-54', '55-64', '65+'];
-  const ageEntries = [...a.ages.entries()].sort((x, y) => ageOrder.indexOf(x[0]) - ageOrder.indexOf(y[0]));
+  const ageRank = (k) => (ageOrder.includes(k) ? ageOrder.indexOf(k) : 99); // "Unknown" goes last
+  const ageEntries = [...a.ages.entries()].sort((x, y) => ageRank(x[0]) - ageRank(y[0]));
   const totalAge = sum(a.ages);
   const totalG = sum(a.genders);
   return h('div', { class: 'aud' },
     h('div', {}, h('b', {}, 'Reach by age'), columns(ageEntries.map(([, v]) => v / totalAge), { labels: ageEntries.map(([k]) => k), format: C.pct })),
     h('div', {}, h('b', {}, 'Gender'), barList([...a.genders.entries()].sort((x, y) => y[1] - x[1]).map(([k, v]) => [k, v / totalG]), { format: C.pct })),
-    h('div', {}, h('b', {}, 'Top countries'), barList([...a.countries.entries()].sort((x, y) => y[1] - x[1]), { format: C.num, limit: 8 })),
+    h('div', {}, h('b', {}, 'Top locations'), barList([...a.countries.entries()].sort((x, y) => y[1] - x[1]), { format: C.num, limit: 8 })),
     h('p', { class: 'sub' }, `Aggregated from ${a.n} ad${a.n > 1 ? 's' : ''} with Meta-reported delivery data.`));
 }
 
@@ -253,6 +261,7 @@ export function renderMarket(root, ctx, ads = latestAds) {
   const totalHi = rows.reduce((s, r) => s + r.spendHi, 0);
   const withActive = rows.filter((r) => typeof r.ad.active === 'boolean');
 
+  const guessed = rows.filter((r) => r.e.method === 'Longevity prior').length;
   const kpis = h('div', { class: 'kpis' }, [
     [rows.length.toLocaleString(), 'Ads in scope'],
     [comps.length.toLocaleString(), 'Advertisers'],
@@ -260,10 +269,10 @@ export function renderMarket(root, ctx, ads = latestAds) {
     [C.money(totalSpend), `Est. spend to date (${C.money(totalLo)}–${C.money(totalHi)})`],
     [`${Math.round(median(rows.map((r) => r.days)))}d`, 'Median days running'],
     [Math.round(avg(rows.map((r) => r.score))), 'Avg winning score'],
-  ].map(([v, l]) => h('div', { class: 'kpi' }, h('b', {}, v), h('span', {}, l))));
+  ].map(([v, l]) => h('div', { class: 'kpi' }, h('b', { class: String(v).length > 7 ? 'long' : null }, v), h('span', {}, l))));
 
   if (!rows.length) {
-    setChildren(body, kpis, h('div', { class: 'panel sub' }, ads.length ? 'Nothing matches this scope.' : 'No ads yet — browse your feeds or the Meta Ad Library to build your market dataset.'));
+    setChildren(body, C.marketNote(), kpis, h('div', { class: 'panel sub' }, ads.length ? 'Nothing matches this scope.' : 'No ads yet. Browse your feeds or the Meta Ad Library to build your market dataset.'));
     return;
   }
 
@@ -306,15 +315,16 @@ export function renderMarket(root, ctx, ads = latestAds) {
     const n = (r.ad.text || '').length + (r.ad.headline || '').length;
     return n < 80 ? 'Short (<80 chars)' : n < 200 ? 'Medium (80–200)' : n < 500 ? 'Long (200–500)' : 'Very long (500+)';
   };
-  const priceBucket = (p) => (p < 20 ? 'Under $20' : p < 50 ? '$20–50' : p < 100 ? '$50–100' : p < 200 ? '$100–200' : '$200+');
+  const priceBucket = priceBands(C.currency());
 
   const survival = (() => {
     const lib = rows.filter((r) => r.ad.startedRunning);
     if (lib.length < 3) return h('div', { class: 'sub' }, 'Needs Ad Library ads (with start dates) in scope.');
     const at = [7, 14, 30, 60, 90, 180];
-    const vals = at.map((d) => lib.filter((r) => r.days >= d).length / lib.length);
-    return h('div', {}, columns(vals, { labels: at.map((d) => `${d}d+`), format: C.pct }),
-      h('p', { class: 'sub' }, `Share of ${lib.length} ads that ran at least N days. A steep drop-off means the niche tests heavily and kills most creatives fast.`));
+    const curve = E.survivalCurve(lib.map((r) => ({ days: r.days, ended: r.ad.active === false })), at);
+    if (!curve.length) return h('div', { class: 'sub' }, 'Needs some stopped ads in scope: with only running ads there is no way to tell how long ads usually last. In the Ad Library, set "Active status" to "All" and save a few.');
+    return h('div', {}, columns(curve.map((p) => p.share), { labels: curve.map((p) => `${p.day}d+`), format: C.pct }),
+      h('p', { class: 'sub' }, `Estimated share of ads that last at least N days, from ${lib.length} ads. Ads still running count only up to their current age. A steep drop-off means the niche tests heavily and kills most creatives fast.`));
   })();
 
   const domains = [...tally(rows.map((r) => r.ad.landingDomain)).entries()].sort((a, b) => b[1] - a[1]);
@@ -332,8 +342,10 @@ export function renderMarket(root, ctx, ads = latestAds) {
   const engLeaders = rows.filter((r) => r.eng.hasData).sort((a, b) => (b.eng.velocity ?? b.eng.perDay) - (a.eng.velocity ?? a.eng.perDay)).slice(0, 10);
 
   setChildren(body,
+    C.marketNote(),
     kpis,
-    section('Share of voice', 'Competitors ranked by estimated spend in this scope. Click a row for a full competitor breakdown. Spend is modelled — compare advertisers relative to each other rather than reading absolute dollars literally.',
+    guessed > rows.length / 2 && h('p', { class: 'notice' }, `${C.pct(guessed / rows.length)} of these ads show no public reach or engagement, so their spend is a rough guess from days running and number of variations. Trust days running, active status and variations more than the money figures here.`),
+    section('Share of voice', 'Competitors ranked by estimated spend in this scope. Click a row for a full competitor breakdown. Spend is modelled, so compare advertisers relative to each other rather than reading the amounts literally.',
       sovTable,
       h('div', { class: 'actions' }, h('button', { class: 'ghost small', onclick: () => exportCompetitors(comps) }, 'Export competitor table (CSV)'))),
     section('Winning ads', 'Highest composite score: longevity, active status, scaling (variations), engagement velocity, reach and how often you see it.', winnersTable),
@@ -342,7 +354,7 @@ export function renderMarket(root, ctx, ads = latestAds) {
       section('Phrases that win', 'Recurring 2–3 word phrases across ad copy, with how strongly each over-indexes in winning ads.', phraseTable)),
     h('div', { class: 'panels' },
       section('Offers', null, traitTable(rows, (r) => r.offers, isWinner, 'Offer')),
-      section('Price points in copy', 'Prices mentioned in ad copy, converted to approximate USD.', traitTable(rows.filter((r) => r.prices.length), (r) => [...new Set(r.prices.map(priceBucket))], isWinner, 'Price band'))),
+      section('Price points in copy', 'Prices mentioned in ad copy, in your display currency (other currencies are converted approximately).', traitTable(rows.filter((r) => r.prices.length), (r) => [...new Set(r.prices.map(priceBucket))], isWinner, 'Price band'))),
     h('div', { class: 'panels' },
       section('Creative format', null, traitTable(rows, (r) => [r.ad.mediaType || 'unknown'], isWinner, 'Format')),
       section('Call to action', null, traitTable(rows.filter((r) => r.ad.cta), (r) => [r.ad.cta], isWinner, 'CTA'))),
@@ -358,7 +370,7 @@ export function renderMarket(root, ctx, ads = latestAds) {
     section('Audience (Meta-reported)', null, audienceView(rows)),
     h('div', { class: 'panels' },
       section('Landing domains', null, barList(domains, { onClick: (d) => ((scope.q = d), (root.querySelector('#m-q').value = d), renderMarket(root, C)) })),
-      section('Tech stack & pixels', 'From landing pages you analyzed (🔬 in an ad\'s details).', barList([...tech.entries()].sort((a, b) => b[1] - a[1]), { limit: 15 }))),
+      section('Tech stack & pixels', 'From landing pages you analyzed (Analyze landing page, in an ad\'s details).', barList([...tech.entries()].sort((a, b) => b[1] - a[1]), { limit: 15 }))),
     h('div', { class: 'panels' },
       section('Engagement leaders', 'Fastest-growing engagement, measured between your sightings when possible.', table([
         { label: 'Advertiser', value: (r) => r.ad.advertiser || '?' },
@@ -376,8 +388,9 @@ export function renderMarket(root, ctx, ads = latestAds) {
 }
 
 function exportCompetitors(comps) {
-  const header = ['advertiser', 'ads', 'active', 'est_spend_mid', 'est_spend_low', 'est_spend_high', 'share_of_voice', 'run_rate_month', 'avg_days', 'max_days', 'avg_score', 'main_angle', 'main_offer', 'formats', 'platforms'];
-  const rows = comps.map((c) => [c.name, c.ads, c.active, Math.round(c.spend), Math.round(c.spendLo), Math.round(c.spendHi), c.sov.toFixed(4), Math.round(c.runRate),
+  const header = ['advertiser', 'ads', 'active', 'est_spend_mid', 'est_spend_low', 'est_spend_high', 'currency', 'share_of_voice', 'run_rate_month', 'avg_days', 'max_days', 'avg_score', 'main_angle', 'main_offer', 'formats', 'platforms'];
+  const local = (usd) => Math.round(fromUsd(usd, C.currency()));
+  const rows = comps.map((c) => [c.name, c.ads, c.active, local(c.spend), local(c.spendLo), local(c.spendHi), C.currency(), c.sov.toFixed(4), local(c.runRate),
     Math.round(c.avgDays), c.maxDays, Math.round(c.avgScore), top(c.angles)[0] || '', top(c.offers)[0] || '', top(c.formats, 3).join('; '), top(c.platforms, 5).join('; ')]);
   C.download('adlumi-competitors.csv', C.toCsvRows([header, ...rows]), 'text/csv');
 }
@@ -407,7 +420,7 @@ function openCompetitor(comp, allRows) {
   const libSearch = `https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=ALL&search_type=keyword_unordered&q=${encodeURIComponent(comp.name)}`;
 
   C.showDrawer(
-    h('header', {}, h('span', { class: 'pill' }, 'Competitor'), h('h2', {}, comp.name), h('button', { class: 'close', title: 'Close', onclick: C.closeDrawer }, '✕')),
+    h('header', {}, h('span', { class: 'pill' }, 'Competitor'), h('h2', {}, comp.name), h('button', { class: 'close', title: 'Close', onclick: C.closeDrawer }, C.icon('x'))),
     h('div', { class: 'kpis mini' }, [
       [c.ads, 'Ads saved'],
       [c.active, 'Active'],
@@ -422,7 +435,7 @@ function openCompetitor(comp, allRows) {
     h('h3', {}, 'Formats'), pills(c.formats),
     h('h3', {}, 'Angles'), c.angles.size ? pills(c.angles) : h('div', { class: 'sub' }, 'None detected'),
     h('h3', {}, 'Offers'), c.offers.size ? pills(c.offers) : h('div', { class: 'sub' }, 'None detected'),
-    h('h3', {}, 'Funnel — landing pages'),
+    h('h3', {}, 'Funnel: landing pages'),
     table([
       { label: 'Page', value: (f) => f.key, render: (f) => (/^https?:/.test(f.url || '') ? h('a', { href: f.url, target: '_blank', rel: 'noopener noreferrer' }, f.key) : f.key) },
       { label: 'Ads', value: (f) => f.ads, num: true },

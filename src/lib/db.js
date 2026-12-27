@@ -57,7 +57,7 @@ function withHistory(ad, engagement, now) {
   const snap = { t: now, total: engagementTotal(counts), ...counts };
   const history = [...(ad.history || [])];
   const last = history[history.length - 1];
-  if (last && now - last.t < HISTORY_MIN_GAP) history[history.length - 1] = { ...snap, t: last.t < now ? now : last.t };
+  if (last && now - last.t < HISTORY_MIN_GAP) history[history.length - 1] = { ...snap, t: last.t }; // settle the reading, keep its time so frequent sightings still add up
   else history.push(snap);
   return history.slice(-HISTORY_MAX);
 }
@@ -81,6 +81,10 @@ export function mergeAd(prev, incoming, now, { countSighting = true } = {}) {
     if (key === 'mediaUrls' || key === 'pageUrl' || key === 'extra') {
       // Fresh CDN URLs replace expired signed ones; extra is merged shallowly.
       out[key] = key === 'extra' ? { ...(prev.extra || {}), ...value } : value;
+      // The first country an ad was found in stays its main market.
+      if (key === 'extra' && prev.extra?.countries?.length && value.countries?.length) {
+        out.extra.countries = [...new Set([...prev.extra.countries, ...value.countries])];
+      }
     } else if (key === 'startedRunning' && prev.startedRunning) {
       out[key] = prev.startedRunning < value ? prev.startedRunning : value;
     } else if (isEmpty(prev[key]) || key === 'active' || (key === 'landingUrl' && moreSpecificUrl(value, prev.landingUrl))) {

@@ -14,9 +14,17 @@ const LINES = JSON.parse(fs.readFileSync(`${VO_DIR}/lines.json`, 'utf8'));
 fs.rmSync(FRAMES, { recursive: true, force: true });
 fs.mkdirSync(FRAMES, { recursive: true });
 
+// Record the public build (what the store ships): same as scripts/package.sh, without Muhra HQ.
+const PUB = fs.mkdtempSync('/tmp/adlumi-public-');
+for (const f of ['manifest.json', 'icons', 'fonts', 'popup', 'dashboard', 'src']) fs.cpSync(`${EXT}/${f}`, `${PUB}/${f}`, { recursive: true });
+fs.rmSync(`${PUB}/src/lib/hq.js`);
+fs.writeFileSync(`${PUB}/src/lib/build.js`, 'export const TEAM_BUILD = false;\n');
+const FONT = `data:font/woff2;base64,${fs.readFileSync(`${EXT}/fonts/outfit-latin-wght-normal.woff2`).toString('base64')}`;
+const FONT_CSS = `@font-face{font-family:Outfit;font-weight:100 900;src:url(${FONT}) format('woff2')}`;
+
 const ctx = await chromium.launchPersistentContext('', {
   headless: true, channel: 'chromium', viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5, colorScheme: 'light',
-  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--force-color-profile=srgb', '--hide-scrollbars'],
+  args: [`--disable-extensions-except=${PUB}`, `--load-extension=${PUB}`, '--force-color-profile=srgb', '--hide-scrollbars'],
 });
 let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker');
 const extId = sw.url().split('/')[2];
@@ -50,14 +58,14 @@ async function animate(sec, fn) {
   }
 }
 
-const OVERLAY = `
-<div id="__cap" style="position:absolute;left:50%;bottom:30px;transform:translateX(-50%);background:rgba(22,14,52,.9);color:#fff;
-  font:600 21px/1.35 Inter,system-ui,sans-serif;padding:13px 24px;border-radius:14px;box-shadow:0 12px 32px rgba(10,0,40,.35);opacity:0;white-space:nowrap;letter-spacing:.1px"></div>
-<div id="__hl" style="position:absolute;border:3px solid #f59e0b;border-radius:10px;opacity:0;box-shadow:0 0 0 6px rgba(245,158,11,.22)"></div>
-<div id="__rip" style="position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(139,92,246,.35);border:2px solid #8b5cf6;opacity:0"></div>
+const OVERLAY = `<style>${FONT_CSS}</style>
+<div id="__cap" style="position:absolute;left:50%;bottom:30px;transform:translateX(-50%);background:rgba(10,14,26,.94);color:#fff;
+  font:500 21px/1.35 Outfit,system-ui,sans-serif;padding:13px 24px;border-radius:12px;box-shadow:0 12px 32px rgba(10,14,26,.35),0 0 0 1px rgba(255,255,255,.06);opacity:0;white-space:nowrap"></div>
+<div id="__hl" style="position:absolute;border:3px solid #4d9bff;border-radius:10px;opacity:0;box-shadow:0 0 0 6px rgba(77,155,255,.22)"></div>
+<div id="__rip" style="position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(37,99,235,.28);border:2px solid #2563eb;opacity:0"></div>
 <svg id="__cur" width="26" height="30" viewBox="0 0 26 30" style="position:absolute;left:640px;top:420px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))">
   <path d="M2 2 L2 24 L8 18.5 L12.5 28 L16.5 26.2 L12 17 L20 17 Z" fill="#fff" stroke="#111" stroke-width="2" stroke-linejoin="round"/></svg>
-<div id="__fade" style="position:absolute;inset:0;background:#1c1145;opacity:0"></div>`;
+<div id="__fade" style="position:absolute;inset:0;background:#0a0e1a;opacity:0"></div>`;
 
 async function overlay() {
   await page.evaluate((html) => {
@@ -80,7 +88,7 @@ async function caption(html) {
   await animate(0.3, (t) => setStyle('__cap', { opacity: String(t), transform: `translateX(-50%) translateY(${(1 - t) * 12}px)` }));
 }
 const capLeft = (open) => setStyle('__cap', { left: open ? '360px' : '50%', fontSize: open ? '19px' : '21px' });
-const step = (n, text) => `<span style="color:#c4b5fd;margin-right:10px">Step ${n}</span>${text}`;
+const step = (n, text) => `<span style="color:#4d9bff;font-weight:600;margin-right:10px">Step ${n}</span>${text}`;
 
 async function fadeIn(sec = 0.4) { await animate(sec, (t) => setStyle('__fade', { opacity: String(1 - t) })); }
 async function fadeOut(sec = 0.4) { await animate(sec, (t) => setStyle('__fade', { opacity: String(t) })); }
@@ -140,18 +148,19 @@ async function voPad(id, tail = 0.35) {
 }
 
 // ---------------------------------------------------------------- title cards
-const icon = 'data:image/png;base64,' + fs.readFileSync(`${EXT}/store/assets/icon-512.png`).toString('base64');
 const cardPage = await ctx.newPage();
 async function titleCard(html, sec, { inSec = 0.9 } = {}) {
   page = cardPage;
   await page.setContent(`<!doctype html><html><head><style>
-    *{box-sizing:border-box}body{margin:0;width:1280px;height:720px;overflow:hidden;font-family:Inter,system-ui,sans-serif;color:#fff;
-      background:radial-gradient(1200px 700px at 30% 20%,#6d4aff 0%,#4a2bd6 40%,#2a1670 100%)}
+    ${FONT_CSS}
+    *{box-sizing:border-box}body{margin:0;width:1280px;height:720px;overflow:hidden;font-family:Outfit,system-ui,sans-serif;color:#fff;-webkit-font-smoothing:antialiased;
+      background:#0a0e1a;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:48px 48px}
     .c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 80px}
-    .a{opacity:0;transform:translateY(18px)} h1{font-size:58px;letter-spacing:-1px;margin:18px 0 10px;line-height:1.1} h2{font-size:40px;letter-spacing:-.5px;margin:0;line-height:1.2}
-    p{font-size:24px;opacity:.88;margin:10px 0 0} .grad{background:linear-gradient(90deg,#ffd166,#ff8fd8);-webkit-background-clip:text;background-clip:text;color:transparent}
-    .pill{display:inline-block;margin-top:26px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);padding:10px 20px;border-radius:999px;font-size:20px;font-weight:700}
-    img.logo{width:120px;height:120px}
+    .a{opacity:0;transform:translateY(18px)} h1{font-size:60px;font-weight:700;letter-spacing:-.03em;margin:26px 0 8px;line-height:1.08} h2{font-size:44px;font-weight:700;letter-spacing:-.025em;margin:0;line-height:1.18}
+    p{font-size:24px;color:#aeb6c8;margin:12px 0 0} b,.grad{color:#4d9bff;font-weight:inherit}
+    .wm{font-size:96px;font-weight:700;letter-spacing:-.035em;line-height:1}.wm span{color:#4d9bff}
+    .pill{display:inline-flex;align-items:center;gap:12px;margin-top:30px;background:rgba(19,26,44,.85);border:1px solid #24304d;padding:12px 22px;border-radius:999px;font-size:20px;font-weight:500;color:#dfe5f2}
+    .pill i{width:10px;height:10px;border-radius:50%;background:#4d9bff;box-shadow:0 0 0 4px rgba(77,155,255,.18)}
   </style></head><body><div class="c">${html}</div></body></html>`);
   await overlay();
   await cursorVisible(false);
@@ -169,7 +178,7 @@ async function titleCard(html, sec, { inSec = 0.9 } = {}) {
 // ================================================================= STORYBOARD
 // 1. Opening
 voStart('01-intro');
-await titleCard(`<img class="logo a" src="${icon}"><h1 class="a">Adlumi</h1><p class="a">Find the competitor ads that are <b class="grad">actually winning</b></p>`, 1.0);
+await titleCard(`<div class="wm a">Adlumi<span>.</span></div><p class="a" style="font-size:30px;color:#fff;margin-top:26px">Find the competitor ads that are <b>actually winning.</b></p>`, 1.0);
 await voPad('01-intro');
 await fadeOut(0.35);
 // 2. Hook
@@ -184,7 +193,7 @@ const cards = [['Lumora Skin', 214, 9, 'Tired of dull skin? Our Vitamin C serum 
   ['Velora Labs', 12, 1, 'New: the barrier cream your sensitive skin has been waiting for.', 160]];
 const art = (h) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h},70%,88%)"/><stop offset="1" stop-color="hsl(${(h + 40) % 360},65%,72%)"/></linearGradient></defs><rect width="400" height="260" fill="url(#g)"/><rect x="170" y="55" width="60" height="160" rx="14" fill="#fff" opacity=".85"/><rect x="181" y="34" width="38" height="30" rx="6" fill="hsl(${h},45%,35%)"/></svg>`)}`;
 await ctx.route('https://www.facebook.com/ads/library/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><meta charset="utf-8"><style>
-  body{margin:0;background:#f0f2f5;font:14px Inter,system-ui,sans-serif;color:#1c1e21}.bar{background:#fff;padding:14px 28px;font-weight:700;font-size:18px;border-bottom:1px solid #ddd}
+  body{margin:0;background:#f0f2f5;font:14px system-ui,sans-serif;color:#1c1e21}.bar{background:#fff;padding:14px 28px;font-weight:700;font-size:18px;border-bottom:1px solid #ddd}
   .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;padding:20px 28px}.card{background:#fff;border-radius:10px;padding:14px;border:1px solid #dadde1}
   .meta{color:#65676b;font-size:13px;line-height:1.65}.card img{width:100%;border-radius:8px;margin-top:8px;display:block}.cta{margin-top:8px;background:#e4e6eb;border-radius:6px;padding:8px;text-align:center;font-weight:600;color:#1c1e21}
   a{color:#1c1e21;text-decoration:none}</style></head><body><div class="bar">Ad Library · results for "serum"</div><div class="grid">${cards.map(([name, days, v, text, hue], i) => {
@@ -208,7 +217,7 @@ const firstPill = page.locator('.adspy-lib-bar .pill').first();
 voStart('04-badges');
 await moveToEl(firstPill, 0.9);
 await highlight(firstPill);
-await caption('Adlumi shows how long every ad has been running 🔥');
+await caption('Adlumi shows how long every ad has been running');
 await hold(1.6);
 await unhighlight();
 await highlight(page.locator('.adspy-lib-bar .pill').nth(1));
@@ -242,7 +251,7 @@ await moveToEl(sort, 0.9);
 await clickFx();
 await sort.selectOption('score');
 await page.waitForTimeout(500);
-await caption('Sort by Winning Score to surface the strongest ads first ⚡');
+await caption('Sort by Winning Score to surface the strongest ads first');
 await highlight(page.locator('.card .score').first(), 0.3, 5);
 await hold(1.2);
 await voPad('06-library', 0.1);
@@ -310,16 +319,17 @@ await fadeOut(0.35);
 
 // 8. Privacy + 9. Call to action
 voStart('10-privacy');
-await titleCard(`<h2 class="a">🔒 Private by design</h2><p class="a">No account. No tracking. Your research stays in your browser.</p>`, 0.8, { inSec: 0.7 });
+await titleCard(`<h2 class="a">Private <span class="grad">by design.</span></h2><p class="a">No account. No tracking. Your research stays in your browser.</p>`, 0.8, { inSec: 0.7 });
 await voPad('10-privacy');
 await fadeOut(0.3);
 voStart('11-cta');
-await titleCard(`<img class="logo a" src="${icon}"><h1 class="a">Adlumi</h1><p class="a">Competitor ad research for Chrome</p>
-  <div class="pill a">Free on the Chrome Web Store</div><p class="a" style="font-size:18px;margin-top:22px;opacity:.75">baydon-create.github.io/Adlumi</p>`, 1.0);
+await titleCard(`<div class="wm a">Adlumi<span>.</span></div><p class="a" style="margin-top:22px">Competitor ad research for Chrome</p>
+  <div class="pill a"><i></i>Free on the Chrome Web Store</div><p class="a" style="font-size:18px;margin-top:24px;color:#8a92a6">baydon-create.github.io/Adlumi</p>`, 1.0);
 await voPad('11-cta', 0.9);
 await fadeOut(0.5);
 
 await ctx.close();
+fs.rmSync(PUB, { recursive: true, force: true });
 console.log(`frames: ${frame} (${(frame / FPS).toFixed(1)} s), demo ads: ${seeded}`);
 
 // ---------------------------------------------------------------- encode

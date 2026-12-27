@@ -6,6 +6,8 @@
 // engagement > longevity), combined with platform/industry/country benchmarks.
 // Each estimate carries a confidence level and a plain-language "basis" trail.
 
+import { PRICE_RE, currencyForCountry, formatMoney, pricesInUsd, toAsciiDigits, toUsd } from './currency.js';
+
 export const DAY = 86400000;
 
 // Benchmarks for a tier-1 market (US/UK/CA/AU/Nordics/DE...), USD.
@@ -18,7 +20,7 @@ export const PLATFORM_BENCH = {
   youtube: { cpm: [6, 15], ctr: [0.003, 0.008], er: [0.0002, 0.002], viewRate: [0.15, 0.35] },
   linkedin: { cpm: [30, 60], ctr: [0.004, 0.008], er: [0.003, 0.01] },
   reddit: { cpm: [3, 8], ctr: [0.002, 0.006], er: [0.0002, 0.002] },
-  x: { cpm: [4, 9], ctr: [0.005, 0.012], er: [0.001, 0.006], viewRate: [0.8, 1] }, // X "views" are impressions
+  x: { cpm: [4, 9], ctr: [0.005, 0.012], er: [0.001, 0.006], viewRate: [1, 1] }, // X "views" are impressions
   google: { cpm: null, ctr: [0.03, 0.07], cpc: [1, 4] },
 };
 PLATFORM_BENCH.adlibrary = PLATFORM_BENCH.facebook;
@@ -57,13 +59,36 @@ export const INDUSTRIES = [
   { key: 'local', label: 'Local services', goal: 'lead', cvr: [0.04, 0.12], aov: null, cpm: 0.9,
     re: /\b(near you|appointment|clinic|dentist|dental|salon|plumb\w*|lawyer|attorney|contractor|roofing|hvac|repair|cleaners?)\b/gi },
 ];
+// Arabic keywords, written in the folded spelling produced by foldArabic().
+const AR_WORDS = {
+  fashion: 'فستان|فساتين|عبايه|عبايات|حذاء|احذيه|شنطه|شنط|ملابس|ازياء|مجوهرات|تيشيرت|قميص|بنطلون|حجاب|كوتشي',
+  beauty: 'بشره|بشرتك|مكياج|ميكب|سيروم|(?<!رمضان )كريم|عطر|عطور|شعر|شعرك|تجميل|تفتيح|حب الشباب|واقي شمس|مرطب|شامبو|هالات',
+  health: 'مكمل|مكملات|فيتامين|فيتامينات|تخسيس|كولاجين|صحه|صحتك|مناعه|اوميجا',
+  fitness: 'جيم|تمارين|لياقه|عضلات',
+  home: 'اثاث|مطبخ|مراتب|سجاد|ديكور|مفروشات|تنظيف|ستائر',
+  food: 'قهوه|مطعم|وجبات|وجبه|اكل|شوكولاته|حلويات|عسل|تمور',
+  pets: 'قطط|كلاب|حيوانات اليفه',
+  tech: 'سماعه|سماعات|موبايل|لابتوب|ساعه ذكيه|شاحن|كاميرا',
+  travel: 'فندق|فنادق|سفر|رحله|رحلات|طيران|عمره|سياحه',
+  saas: 'برنامج محاسبه|نظام اداره|برمجيات|منصه',
+  finance: 'تمويل|قرض|قروض|تامين|استثمار|تداول|بنك',
+  education: 'كورس|كورسات|دوره|دورات|تدريب|تعلم|شهاده|دبلومه',
+  realestate: 'شقه|شقق|شقتك|فيلا|عقار|عقارات|كمبوند|وحده سكنيه|وحدات سكنيه|للايجار',
+  apps: 'حمل التطبيق|نزل التطبيق',
+  local: 'عياده|اسنان|دكتور|صيانه|محامي|احجز موعد',
+};
+/** Unifies Arabic spelling variants: أإآ -> ا, ة -> ه, ى -> ي, no diacritics or tatweel. */
+const foldArabic = (s) => s.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+const arRe = (words, flags = 'gu') => new RegExp(`(?<!\\p{L})(?:[وفبل]?ال|لل|[وبل])?(?:${words})(?!\\p{L})`, flags);
+for (const ind of INDUSTRIES) ind.ar = arRe(AR_WORDS[ind.key]);
 const OTHER = { key: 'other', label: 'Other / general', goal: 'purchase', cvr: [0.015, 0.04], aov: [40, 100], cpm: 1 };
 export const INDUSTRY_BY_KEY = Object.fromEntries([...INDUSTRIES, OTHER].map((i) => [i.key, i]));
 
 const TIERS = [
+  // The tier is the ad-price (CPM/CPC) multiplier.
   [1, 'US CA GB UK AU NZ CH NO DK SE DE NL IE LU IS AT FI BE'],
-  [0.65, 'FR IT ES PT JP KR SG HK TW AE SA QA KW IL PL CZ EE SI SK LT LV'],
-  [0.3, 'BR MX TR ZA AR CL CO PE MY TH RO HU GR HR BG RS CN UA'],
+  [0.65, 'FR IT ES PT JP KR SG HK TW AE SA QA KW BH OM IL PL CZ EE SI SK LT LV CY MT'],
+  [0.3, 'BR MX TR ZA AR CL CO PE MY TH RO HU GR HR BG RS CN UA JO LB IQ LY'],
   [0.15, 'IN PK BD EG ID PH VN NG KE MA DZ TN LK NP GH ET'],
 ];
 export function regionMultiplier(country) {
@@ -91,55 +116,6 @@ export function parseCount(s) {
   return Math.round(n * ({ k: 1e3, m: 1e6, b: 1e9 }[(m[2] || '').toLowerCase()] || 1));
 }
 
-// ------------------------------------------------------------------ prices & currency
-const toAsciiDigits = (s) =>
-  String(s ?? '')
-    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/\u066B/g, '.')
-    .replace(/\u066C/g, ',');
-
-// Approximate USD conversion rates, used only to put prices on a common scale.
-export const USD_RATES = { USD: 1, EUR: 1.1, GBP: 1.3, EGP: 0.021, SAR: 0.267, AED: 0.272, KWD: 3.25, QAR: 0.275 };
-
-const CUR = String.raw`(?:US\$|E£|£E|L\.?E\b|EGP|ج\.?\s?م|جنيه|SAR|ر\.?\s?س|ريال|AED|د\.?\s?إ|درهم|KWD|QAR|USD|EUR|GBP|[$€£])`;
-const AMOUNT = String.raw`\d{1,3}(?:[,.\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
-/** Matches "$1,299.00", "1.299,00 €", "499 جنيه", "EGP 1,250", "LE 350" … */
-export const PRICE_RE = new RegExp(`${CUR}\\s?(?:${AMOUNT})|(?:${AMOUNT})\\s?${CUR}`, 'gi');
-
-export function currencyOf(s) {
-  const t = toAsciiDigits(s);
-  if (/E£|£E|L\.?E\b|EGP|ج\.?\s?م|جنيه/i.test(t)) return 'EGP';
-  if (/SAR|ر\.?\s?س|ريال/i.test(t)) return 'SAR';
-  if (/AED|د\.?\s?إ|درهم/i.test(t)) return 'AED';
-  if (/KWD/i.test(t)) return 'KWD';
-  if (/QAR/i.test(t)) return 'QAR';
-  if (/€|EUR/i.test(t)) return 'EUR';
-  if (/£|GBP/i.test(t)) return 'GBP';
-  if (/\$|USD/i.test(t)) return 'USD';
-  return null;
-}
-
-/** "1,299.00" -> 1299, "1.299,50" -> 1299.5, "39,00" -> 39, "٤٩٩" -> 499. The last 1–2 digit group is decimals. */
-export function parsePrice(s) {
-  const t = toAsciiDigits(s).replace(/[^\d.,]/g, '');
-  if (!/\d/.test(t)) return null;
-  const m = t.match(/^(.*?)(?:[.,](\d{1,2}))?$/);
-  const n = parseFloat(m[1].replace(/[.,]/g, '') + (m[2] ? `.${m[2]}` : ''));
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
-
-/** Price strings -> USD amounts (approximate conversion; unknown currencies are dropped). */
-export function pricesInUsd(strings, fallbackCurrency = null) {
-  return strings
-    .map((p) => {
-      const value = parsePrice(p);
-      const rate = USD_RATES[currencyOf(p) || fallbackCurrency];
-      return value && rate ? value * rate : null;
-    })
-    .filter((n) => n > 0);
-}
-
 // ------------------------------------------------------------------ classification
 const adCorpus = (ad) =>
   [ad.headline, ad.text, ad.landingDomain, ad.extra?.landing?.title, ad.extra?.landing?.description, ad.extra?.keyword]
@@ -149,10 +125,11 @@ const adCorpus = (ad) =>
 export function classifyIndustry(ad) {
   if (ad.extra?.industry && INDUSTRY_BY_KEY[ad.extra.industry]) return INDUSTRY_BY_KEY[ad.extra.industry];
   const corpus = adCorpus(ad);
+  const folded = foldArabic(corpus);
   let best = OTHER;
   let bestScore = 0;
   for (const ind of INDUSTRIES) {
-    const hits = corpus.match(ind.re)?.length || 0;
+    const hits = (corpus.match(ind.re)?.length || 0) + (folded.match(ind.ar)?.length || 0);
     let score = hits;
     if (ind.key === 'apps' && /install|use app|play game/i.test(ad.cta || '')) score += 3;
     if (ind.goal === 'lead' && /get quote|sign up|book now|contact us|apply now|request/i.test(ad.cta || '')) score += 0.5;
@@ -165,14 +142,23 @@ export function classifyIndustry(ad) {
   return bestScore >= 1 ? best : OTHER;
 }
 
+/** Where the ad mostly runs: Meta's own delivery data, else the country searched, else the user's market. */
 export function countryOf(ad, settings = {}) {
-  return ad.extra?.countries?.[0] || settings.marketCountry || 'US';
+  const delivered = Object.entries(ad.extra?.audience?.countries || {})
+    .filter(([k]) => /^[A-Z]{2}$/.test(k))
+    .sort((a, b) => b[1] - a[1])[0]?.[0];
+  return delivered || ad.extra?.countries?.[0] || settings.marketCountry || 'US';
 }
 
 // ------------------------------------------------------------------ time & engagement
+// An ad last seen longer ago than this is no longer assumed to be running today.
+const STALE = 7 * DAY;
+export const isStale = (ad, now = Date.now()) => !!ad.lastSeen && now - ad.lastSeen > STALE;
+
 export function runningDays(ad, now = Date.now()) {
   if (ad.startedRunning) {
-    const end = ad.active === false ? ad.lastSeen || now : now;
+    const stopped = ad.active === false && Date.parse(ad.extra?.stoppedAt || '');
+    const end = stopped || (ad.active === false || isStale(ad, now) ? ad.lastSeen || now : now);
     return Math.max(1, Math.round((end - Date.parse(ad.startedRunning)) / DAY));
   }
   return Math.max(1, Math.round(((ad.lastSeen || now) - (ad.firstSeen || now)) / DAY) + 1);
@@ -241,20 +227,30 @@ export function estimate(ad, settings = {}, now = Date.now()) {
   const eng = engagementStats(ad, now);
   const basis = [];
 
-  let cpm = settings.cpmOverride
-    ? fixed(Number(settings.cpmOverride))
-    : bench.cpm && scale(rng(...bench.cpm), geo * industry.cpm);
+  // Overrides (USD here; 0 or blank = not set)
+  const own = (v) => (Number(v) > 0 ? Number(v) : null);
+  const money = (usd) => formatMoney(usd, settings.displayCurrency);
+  const cpmOwn = bench.cpm ? own(settings.cpmOverride) : null; // Google Search is priced per click, not per impression
+  const cvrOwn = own(settings.cvrOverride) && Math.min(own(settings.cvrOverride), 100) / 100;
+  const aovOwn = own(settings.aovOverride);
+
+  let cpm = cpmOwn ? fixed(cpmOwn) : bench.cpm && scale(rng(...bench.cpm), geo * industry.cpm);
   const ctr = rng(...bench.ctr);
-  const cvr = settings.cvrOverride ? fixed(Number(settings.cvrOverride) / 100) : rng(...industry.cvr);
-  const landing = ad.extra?.landing;
-  const landingPrices = pricesInUsd(landing?.prices || [], landing?.currency);
+  let cvr = cvrOwn ? fixed(cvrOwn) : rng(...industry.cvr);
+  // Prices saved before v2 may be truncated ("EGP 1250" was read as 125), so they are ignored.
+  const landing = ad.extra?.landing?.v >= 2 ? ad.extra.landing : null;
+  const localCurrency = landing?.currency || currencyForCountry(country);
+  const productPrice = landing?.productPrice ? toUsd(landing.productPrice.amount, landing.productPrice.currency) : null;
+  const landingPrices = productPrice ? [productPrice] : pricesInUsd(landing?.prices || [], localCurrency);
   let aov = null;
-  if (settings.aovOverride) aov = fixed(Number(settings.aovOverride));
-  else if (landingPrices.length >= 2) {
+  if (aovOwn) {
+    aov = fixed(aovOwn);
+    basis.push(`Order value ${money(aovOwn)}: your own number from Settings.`);
+  } else if (industry.aov && landingPrices.length) {
+    // Only for businesses that sell something: a price on the page is not the value of a lead or sign-up.
     const sorted = landingPrices.sort((a, b) => a - b);
-    aov = rng(sorted[Math.floor(sorted.length * 0.25)], sorted[Math.floor(sorted.length * 0.75)] * 1.3);
-    const cur = landing?.currency && landing.currency !== 'USD' ? ` (converted from ${landing.currency} at an approximate rate)` : '';
-    basis.push(`Order value taken from prices found on the landing page${cur}.`);
+    aov = rng(sorted[Math.floor(sorted.length * 0.25)] * (sorted.length === 1 ? 0.9 : 1), sorted[Math.floor(sorted.length * 0.75)] * (sorted.length === 1 ? 1.5 : 1.3));
+    basis.push(productPrice ? 'Order value based on the product price published by the landing page.' : 'Order value based on prices found on the landing page.');
   } else if (industry.aov) {
     const k = aovMultiplier(country);
     aov = scale(rng(...industry.aov), k);
@@ -268,7 +264,11 @@ export function estimate(ad, settings = {}, now = Date.now()) {
   const x = ad.extra || {};
 
   // 1. Meta's own disclosed ranges (political/issue ads)
-  const apiSpend = rangeFrom(x.spend);
+  // Meta reports spend in the advertiser's own currency (x.currency), not in dollars.
+  const rawSpend = rangeFrom(x.spend);
+  const toDollars = rawSpend && toUsd(1, x.currency);
+  const apiSpend = toDollars ? scale(rawSpend, toDollars) : null;
+  if (rawSpend && !toDollars) basis.push(`Meta discloses spend in ${x.currency || 'an unnamed currency'}, which Adlumi can't convert, so it isn't used.`);
   const apiImpr = rangeFrom(x.impressions);
   if (apiSpend || apiImpr) {
     impressions = apiImpr;
@@ -303,22 +303,25 @@ export function estimate(ad, settings = {}, now = Date.now()) {
     basis.push(`${eng.total.toLocaleString()} visible engagements; ads typically get ${(bench.er[0] * 100).toFixed(2)}–${(bench.er[1] * 100).toFixed(1)}% engagement per impression.`);
   } else if (cpm && (ad.startedRunning || days > 1)) {
     // 6. Longevity prior: an ad kept alive this long is usually funded at a sustained daily budget
+    const k = aovMultiplier(country); // budgets are smaller where ads and incomes are
     const variants = Math.min(Number(x.adsUsingCreative) || 1, 20);
-    spend = scale(rng(15, 250), days * Math.sqrt(variants));
+    spend = scale(rng(15 * k, 250 * k), days * Math.sqrt(variants));
     method = 'Longevity prior';
     confidenceScore = 0.12;
-    basis.push(`No reach or engagement signal, so this assumes a $15–250/day budget over ${days} days${variants > 1 ? ` across ~${variants} variations` : ''}.`);
+    basis.push(`No reach or engagement signal, so this is only a guess: it assumes a budget of ${money(15 * k)}–${money(250 * k)} a day (${country} market) over ${days} days${variants > 1 ? ` across ~${variants} variations` : ''}.`);
   }
 
-  if (impressions && spend && method === 'Meta disclosed ranges') {
+  const actualCpm = apiSpend && apiImpr;
+  if (actualCpm) {
     cpm = scale(div(spend, impressions), 1000); // the advertiser's actual CPM
-    basis.push(`Actual CPM from Meta's figures: ~$${cpm.mid.toFixed(2)}.`);
+    basis.push(`Actual CPM from Meta's figures: ~${money(cpm.mid)}.`);
   }
   if (impressions && !spend && cpm) spend = scale(mul(impressions, cpm), 1 / 1000);
   if (spend && !impressions && cpm) impressions = scale(div(spend, cpm), 1000);
 
-  if (cpm && method !== 'Meta disclosed ranges') {
-    basis.push(`CPM $${cpm.lo.toFixed(2)}–$${cpm.hi.toFixed(2)} (${ad.platform} benchmark × ${country} market ×${geo} × ${industry.label}).`);
+  if (cpmOwn && !actualCpm) basis.push(`CPM ${money(cpmOwn)}: your own number from Settings.`);
+  else if (cpm && !actualCpm) {
+    basis.push(`CPM ${money(cpm.lo)}–${money(cpm.hi)} (${ad.platform} benchmark × ${country} market ×${geo} × ${industry.label}).`);
   }
 
   const clicks = impressions ? mul(impressions, ctr) : null;
@@ -329,24 +332,32 @@ export function estimate(ad, settings = {}, now = Date.now()) {
     confidenceScore = Math.max(confidenceScore, 0.15);
     basis.push('Google does not disclose reach for search ads; CPC/CPA come from keyword benchmarks only.');
   }
-  const conversions = clicks ? mul(clicks, cvr) : null;
-  const cpa = cpc ? div(cpc, cvr) : null;
-  const revenue = conversions && aov ? mul(conversions, aov) : null;
+  let conversions = clicks ? mul(clicks, cvr) : null;
+  let cpa = cpc ? div(cpc, cvr) : null;
+  let revenue = conversions && aov ? mul(conversions, aov) : null;
   // ROAS = CTR × CVR × AOV ÷ CPC-per-click cost; computed directly so the shared
   // impressions uncertainty cancels instead of being counted twice.
   let roas = cpa && aov ? div(aov, cpa) : null;
   if (!aov) basis.push(`${industry.label} usually converts to a ${industry.goal}; revenue per ${industry.goal} isn't public, so revenue/ROAS are omitted.`);
-  basis.push(`Conversion rate ${(cvr.lo * 100).toFixed(1)}–${(cvr.hi * 100).toFixed(1)}% to ${industry.goal} (${industry.label} benchmark).`);
+  if (cvrOwn) basis.push(`Conversion rate ${+(cvrOwn * 100).toFixed(2)}%: your own number from Settings.`);
+  else basis.push(`Conversion rate ${(cvr.lo * 100).toFixed(1)}–${(cvr.hi * 100).toFixed(1)}% to ${industry.goal} (${industry.label} benchmark).`);
 
   // Survival bias works in our favour: unprofitable ads are rarely left running for weeks.
-  if (days >= 30 && ad.active !== false) {
-    basis.push(`Still running after ${days} days, so it most likely meets the advertiser's break-even ROAS.`);
+  if (days >= 30 && ad.active !== false && !isStale(ad, now)) {
+    basis.push(`Still running after ${days} days, so it probably at least breaks even.`);
     confidenceScore = Math.min(1, confidenceScore + 0.05);
-    if (roas && roas.lo < 1) {
-      // Condition on survival: an ad losing money for a month would have been switched off.
-      const lo = 1;
-      const hi = Math.max(roas.hi, 1.5);
-      roas = { ...rng(lo, hi), survivalAdjusted: true };
+    if (roas && roas.lo < 1 && !cvrOwn) {
+      // Condition on survival: an ad losing money for a month would have been switched off. The
+      // lift is applied to the conversion rate and everything derived from it, so the table still
+      // adds up (revenue ÷ spend = ROAS, spend ÷ conversions = cost per conversion).
+      const adjusted = rng(1, Math.max(roas.hi, 1.5));
+      const lift = adjusted.mid / roas.mid;
+      cvr = scale(cvr, lift);
+      conversions = conversions && scale(conversions, lift);
+      cpa = scale(cpa, 1 / lift);
+      revenue = revenue && scale(revenue, lift);
+      roas = { ...adjusted, survivalAdjusted: true };
+      basis.push(`Because it survived this long, conversion rate and ROAS were raised ×${lift.toFixed(2)} from the benchmark.`);
     }
   }
 
@@ -364,6 +375,29 @@ export function estimate(ad, settings = {}, now = Date.now()) {
   };
 }
 
+/** True when a breakdown holds fractions of 1 (Meta's political-ad percentages) instead of people reached. */
+export const isShares = (o) => {
+  const v = Object.values(o || {});
+  return v.length > 0 && v.reduce((a, b) => a + b, 0) <= 1.05;
+};
+
+/**
+ * Kaplan–Meier survival: share of ads lasting at least each of `at` days. Running ads are
+ * "censored" (they count while observed, never as having stopped). [] when no ad has ended.
+ */
+export function survivalCurve(items, at) {
+  if (!items.some((i) => i.ended)) return [];
+  const longest = Math.max(...items.map((i) => i.days));
+  const ends = [...new Set(items.filter((i) => i.ended).map((i) => i.days))].sort((a, b) => a - b);
+  return at.filter((d) => d <= longest).map((day) => ({
+    day,
+    share: ends.filter((t) => t < day).reduce((s, t) => {
+      const atRisk = items.filter((i) => i.days >= t).length;
+      return s * (1 - items.filter((i) => i.ended && i.days === t).length / atRisk);
+    }, 1),
+  }));
+}
+
 // ------------------------------------------------------------------ winning-ad score
 /** 0–100 composite of the public signals that correlate with a profitable ad. */
 export function winningScore(ad, now = Date.now()) {
@@ -374,7 +408,7 @@ export function winningScore(ad, now = Date.now()) {
   const add = (label, weight, value, detail) => factors.push({ label, weight, value: Math.max(0, Math.min(1, value)), detail });
 
   add('Longevity', ad.startedRunning ? 35 : 20, Math.log1p(days) / Math.log1p(90),
-    ad.startedRunning ? `${days} days running` : `seen over ${days} day${days > 1 ? 's' : ''}`);
+    ad.startedRunning ? `${days} day${days > 1 ? 's' : ''} ${ad.active === false ? 'in total' : 'running'}` : `seen over ${days} day${days > 1 ? 's' : ''}`);
   if (typeof ad.active === 'boolean') add('Still active', 10, ad.active ? 1 : 0.15, ad.active ? 'active now' : 'stopped');
   if (x.adsUsingCreative || x.multipleVersions) {
     const n = Number(x.adsUsingCreative) || 2;
@@ -386,7 +420,8 @@ export function winningScore(ad, now = Date.now()) {
   }
   if (Number.isFinite(parseCount(x.euReach))) add('Reach', 10, Math.log10(1 + parseCount(x.euReach)) / 6, `${parseCount(x.euReach).toLocaleString()} EU reach`);
   if (x.publisherPlatforms?.length) add('Placements', 5, x.publisherPlatforms.length / 4, x.publisherPlatforms.join(', ').toLowerCase());
-  add('Frequency (you)', 10, ((ad.seenCount || 1) - 1) / 9, `you saw it ${ad.seenCount || 1}×`);
+  // Ads saved from the Ad Library were looked up, not shown to the user, so frequency says nothing about them.
+  if (ad.platform !== 'adlibrary') add('Frequency (you)', 10, ((ad.seenCount || 1) - 1) / 9, `you saw it ${ad.seenCount || 1}×`);
 
   const totalWeight = factors.reduce((s, f) => s + f.weight, 0);
   const score = Math.round((100 * factors.reduce((s, f) => s + f.weight * f.value, 0)) / totalWeight);
@@ -395,24 +430,25 @@ export function winningScore(ad, now = Date.now()) {
 
 // ------------------------------------------------------------------ messaging analysis
 export const ANGLES = [
-  ['Discount / price', /\b\d{1,2}\s?% off|\bsave \$?\d|\bsale\b|\bdiscount|\bdeal\b|\bcoupon|\bpromo code|\bhalf price|\$\d/i],
-  ['Urgency / scarcity', /\btoday only|\blimited|\bends (tonight|soon|today)|\blast chance|\bhurry|\bwhile supplies|\bselling (out|fast)|\bsold out|\bonly \d+ left|\bdon'?t miss/i],
-  ['Social proof', /\b\d[\d,.]*\+?\s?(k\s)?(customers|reviews|people|users|members|sold|5-star)|\bbest[- ]?seller|\bviral\b|\beveryone is|\btrusted by|\b★|⭐/i],
-  ['Authority / expert', /\bdoctor|\bdermatologist|\bclinically|\bscientif|\bexpert|\bas seen (on|in)|\bawarded|\bcertified|\bpatented|\bresearch/i],
-  ['Guarantee / risk reversal', /\bguarantee|\bmoney[- ]back|\brisk[- ]free|\bfree returns|\bno questions asked|\bcancel anytime/i],
-  ['Problem / pain', /\btired of|\bstruggl|\bstop (wasting|suffering)|\bsick of|\bfrustrat|\bpain\b|\bproblem|\bworried|\bembarrass/i],
-  ['Transformation / results', /\bin (just )?\d+ (days|weeks|minutes)|\bresults|\bbefore (and|&) after|\btransform|\bfinally\b|\bimagine|\bwithout (dieting|the gym)/i],
-  ['Curiosity / question', /\?|\bsecret|\bwhy (most|you)|\bhere'?s (how|why|what)|\bthe truth|\bnobody tells|\bthis one/i],
-  ['Free offer / lead magnet', /\bfree (guide|trial|ebook|webinar|consultation|quote|sample|gift|class)|\btry (it )?(for )?free|\bdownload (the|our|your) free/i],
-  ['Free shipping', /\bfree (shipping|delivery)/i],
-  ['New / launch', /\bnew\b|\bintroducing|\bjust (launched|dropped)|\bbrand[- ]new|\bfirst ever/i],
-  ['UGC / testimonial', /\bI (tried|was|used|love|bought|can'?t)|\bmy (skin|hair|life|husband|wife|kids|dog)|^["“]|\bhonest review|\bchanged my/i],
-  ['Gift / seasonal', /\bgift|\bholiday|\bchristmas|\bblack friday|\bcyber monday|\bmother'?s day|\bfather'?s day|\bvalentine|\bback to school|\bsummer/i],
-];
+  ['Discount / price', /\b\d{1,2}\s?% off|\bsave \$?\d|\bsale\b|\bdiscount|\bdeal\b|\bcoupon|\bpromo code|\bhalf price|[$€£]\d/i, 'خصم|خصومات|تخفيض|تخفيضات|عرض|عروض|اوفر|كوبون|كود خصم|وفر'],
+  ['Urgency / scarcity', /\btoday only|\blimited|\bends (tonight|soon|today)|\blast chance|\bhurry|\bwhile supplies|\bselling (out|fast)|\bsold out|\bonly \d+ left|\bdon'?t miss/i, 'اليوم فقط|لفتره محدوده|الكميه محدوده|كميه محدوده|كميات محدوده|اخر فرصه|الحق|سارع|قبل نفاد الكميه|ينتهي'],
+  ['Social proof', /\b\d[\d,.]*\+?\s?(k\s)?(customers|reviews|people|users|members|sold|5-star)|\bbest[- ]?seller|\bviral\b|\beveryone is|\btrusted by|★|⭐/i, 'الاكثر مبيعا|عميل|عملاء|عملائنا|تقييم|اراء العملاء'],
+  ['Authority / expert', /\bdoctor|\bdermatologist|\bclinically|\bscientif|\bexpert|\bas seen (on|in)|\bawarded|\bcertified|\bpatented|\bresearch/i, 'طبيب|اطباء|دكتور|خبير|خبراء|معتمد|علميا'],
+  ['Guarantee / risk reversal', /\bguarantee|\bmoney[- ]back|\brisk[- ]free|\bfree returns|\bno questions asked|\bcancel anytime/i, 'ضمان|استرجاع|استرداد|بدون مخاطره'],
+  ['Problem / pain', /\btired of|\bstruggl|\bstop (wasting|suffering)|\bsick of|\bfrustrat|\bpain\b|\bproblem|\bworried|\bembarrass/i, 'تعبت من|زهقت من|بتعاني|تعاني|تعانين|مشكله|مشاكل|الم'],
+  ['Transformation / results', /\bin (just )?\d+ (days|weeks|minutes)|\bresults|\bbefore (and|&) after|\btransform|\bfinally\b|\bimagine|\bwithout (dieting|the gym)/i, 'نتيجه|نتائج|قبل وبعد|من اول استخدام|اخيرا'],
+  ['Curiosity / question', /[?؟]|\bsecret|\bwhy (most|you)|\bhere'?s (how|why|what)|\bthe truth|\bnobody tells|\bthis one/i, 'سر|ليه|لماذا|هل|تعرف|اكتشف'],
+  ['Free offer / lead magnet', /\bfree (guide|trial|ebook|webinar|consultation|quote|sample|gift|class)|\btry (it )?(for )?free|\bdownload (the|our|your) free/i, 'مجانا|مجاني|مجانيه|هديه'],
+  ['Free shipping', /\bfree (shipping|delivery)/i, 'شحن مجاني|توصيل مجاني|الشحن مجاني|التوصيل مجاني'],
+  ['New / launch', /\bnew\b|\bintroducing|\bjust (launched|dropped)|\bbrand[- ]new|\bfirst ever/i, 'جديد|الجديد|جديده|لاول مره|وصل حديثا'],
+  ['UGC / testimonial', /\bI (tried|was|used|love|bought|can'?t)|\bmy (skin|hair|life|husband|wife|kids|dog)|^["“]|\bhonest review|\bchanged my/i, 'جربت|تجربتي|استخدمته|اشتريته'],
+  ['Gift / seasonal', /\bgift|\bholiday|\bchristmas|\bblack friday|\bcyber monday|\bmother'?s day|\bfather'?s day|\bvalentine|\bback to school|\bsummer/i, 'رمضان|عيد|عيد الام|الجمعه البيضاء|بلاك فرايدي|الصيف|المدارس'],
+].map(([name, re, ar]) => [name, re, arRe(ar, 'u')]);
 
 export function anglesOf(ad) {
   const t = `${ad.headline || ''} ${ad.text || ''}`;
-  return ANGLES.filter(([, re]) => re.test(t)).map(([name]) => name);
+  const folded = foldArabic(t);
+  return ANGLES.filter(([, re, ar]) => re.test(t) || ar.test(folded)).map(([name]) => name);
 }
 
 export function offersOf(ad) {
@@ -429,13 +465,13 @@ export function offersOf(ad) {
   return [...new Set(out)];
 }
 
-/** Prices mentioned in the ad copy, in approximate USD. */
-export function pricePoints(ad) {
+/** Prices mentioned in the ad copy, in USD. */
+export function pricePoints(ad, settings = {}) {
   const t = toAsciiDigits(`${ad.headline || ''} ${ad.text || ''}`);
-  return pricesInUsd(t.match(PRICE_RE) || []);
+  return pricesInUsd(t.match(PRICE_RE) || [], currencyForCountry(countryOf(ad, settings)));
 }
 
-export const hookOf = (ad) => (ad.text || ad.headline || '').split(/(?<=[.!?])\s|\n/)[0].slice(0, 160).trim();
+export const hookOf = (ad) => (ad.text || ad.headline || '').split(/(?<=[.!?؟])\s|\n/)[0].slice(0, 160).trim();
 
 const STOP = new Set('a an the and or but of to in on for with at by from is are was be it this that your you our we us my me i they them their its as so if not no do does can will just get got more most all any out up now new one off than then there here what when how why who which'.split(' '));
 

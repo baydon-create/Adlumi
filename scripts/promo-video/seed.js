@@ -71,7 +71,7 @@ async (count) => {
           publisherPlatforms: reach ? ['FACEBOOK', 'INSTAGRAM'] : undefined,
           audience: reach ? { ages: { '18-24': reach * 0.18, '25-34': reach * 0.44, '35-44': reach * 0.26, '45-54': reach * 0.12 }, genders: { female: reach * 0.86, male: reach * 0.14 }, countries: { DE: reach * 0.6, FR: reach * 0.25, NL: reach * 0.15 } } : undefined,
           targeting: reach ? { ages: '21–54', gender: 'All', locations: ['Germany', 'France', 'Netherlands'] } : undefined,
-          landing: bi < 2 && i === 0 ? { title: `${headline} – ${b.name}`, description: 'Dermatologist-developed skincare.', platform: ['Shopify'], tracking: ['Meta Pixel', 'TikTok Pixel', 'Google Analytics 4', 'Klaviyo'], apps: ['Judge.me reviews', 'Klarna'], prices: ['$34.00', '$58.00', '$89.00'], currency: 'USD', offers: ['30% off', 'free shipping'], analyzedAt: now } : undefined,
+          landing: bi < 2 && i === 0 ? { v: 2, title: `${headline} – ${b.name}`, description: 'Dermatologist-developed skincare.', platform: ['Shopify'], tracking: ['Meta Pixel', 'TikTok Pixel', 'Google Analytics 4', 'Klaviyo'], apps: ['Judge.me reviews', 'Klarna'], prices: ['$34.00', '$58.00', '$89.00'], currency: 'USD', offers: ['30% off', 'free shipping'], analyzedAt: now } : undefined,
         },
       });
       await db.putThumb(id, await thumb(b.hue, headline.split(' ').slice(0, 2).join(' ')));
