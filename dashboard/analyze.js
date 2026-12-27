@@ -53,9 +53,45 @@ const SIGNATURES = {
   ],
 };
 
-import { PRICE_RE, currencyOf, parsePrice } from '../src/lib/estimates.js';
+import { CURRENCIES, PRICE_RE, currencyOf, parsePrice, toAsciiDigits } from '../src/lib/currency.js';
 
 const match = (html, list) => list.filter(([, re]) => re.test(html)).map(([name]) => name);
+
+/** The price and currency a product page publishes for search engines and ad catalogs (more reliable than page text). */
+function structuredPrice(doc, meta) {
+  const found = (amount, currency) => {
+    const code = String(currency || '').trim().toUpperCase();
+    if (!CURRENCIES.includes(code)) return null;
+    const raw = String(amount ?? '').trim();
+    const n = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : parsePrice(raw, code);
+    return { currency: code, amount: n > 0 ? n : null };
+  };
+  let onlyCurrency = null;
+  const visit = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 8) return null;
+    if (node.priceCurrency) {
+      const p = found(node.price ?? node.lowPrice, node.priceCurrency);
+      if (p?.amount) return p;
+      onlyCurrency ||= p;
+    }
+    for (const v of Object.values(node)) {
+      const p = visit(v, depth + 1);
+      if (p) return p;
+    }
+    return null;
+  };
+  const m = found(meta('product:price:amount') || meta('og:price:amount'), meta('product:price:currency') || meta('og:price:currency'));
+  if (m?.amount) return m;
+  for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      const p = visit(JSON.parse(s.textContent));
+      if (p) return p;
+    } catch {
+      // malformed JSON-LD is common
+    }
+  }
+  return m || onlyCurrency;
+}
 
 /** Must be called from a user gesture (it may show a permission prompt). */
 export async function analyzeLanding(url) {
@@ -84,13 +120,16 @@ export async function analyzeLanding(url) {
   const parts = [];
   while (walker.nextNode()) parts.push(walker.currentNode.nodeValue);
   const bodyText = parts.join(' ').replace(/\s+/g, ' ');
-  const digits = bodyText.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+  const digits = toAsciiDigits(bodyText);
   const prices = [...new Set((digits.match(PRICE_RE) || []).map((p) => p.trim()))].filter((p) => parsePrice(p)).slice(0, 12);
-  // Dominant currency on the page, so bare-number prices (e.g. Shopify feeds) can be converted.
-  const curCounts = prices.map(currencyOf).filter(Boolean).reduce((m, c) => m.set(c, (m.get(c) || 0) + 1), new Map());
-  const currency = [...curCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  const structured = structuredPrice(doc, meta);
+  // The store's currency (declared, else the dominant one on the page): labels bare-number prices and settles "$".
+  const declared = structured?.currency || html.match(/Shopify\.currency\s*=\s*\{\s*"active"\s*:\s*"([A-Z]{3})"/)?.[1] || null;
+  const curCounts = prices.map((p) => currencyOf(p)).filter(Boolean).reduce((m, c) => m.set(c, (m.get(c) || 0) + 1), new Map());
+  const currency = declared || [...curCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 
   const result = {
+    v: 2, // price parsing version, see estimate()
     finalUrl: res.url,
     status: res.status,
     title: doc.title.trim(),
@@ -101,6 +140,7 @@ export async function analyzeLanding(url) {
     apps: match(html, SIGNATURES.apps),
     prices,
     currency,
+    productPrice: structured?.amount ? structured : undefined,
     offers: [...new Set(digits.match(/\b\d{1,2}\s?% off\b|\bfree shipping\b|\bbuy \d+,? get \d+\b|\bBOGO\b|(?:خصم|تخفيض)\s*\d{1,2}\s*[%٪]|\d{1,2}\s*[%٪]\s*(?:خصم|تخفيض)|شحن مجاني|توصيل مجاني/gi) || [])].slice(0, 6),
     analyzedAt: Date.now(),
   };

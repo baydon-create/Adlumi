@@ -46,7 +46,10 @@ See modelled ranges for impressions, spend, CPM, CPC, cost per purchase and ROAS
 Detect the store platform (Shopify, WooCommerce and others), tracking pixels, apps, prices and offers on a competitor's landing page. For Shopify stores, also see product count, price range and newest products.
 
 ★ WORKS IN ENGLISH AND ARABIC
-Reads Facebook in English or Arabic and understands prices in USD, EUR, GBP, EGP, SAR and AED.
+Reads Facebook in English or Arabic and understands prices in EGP, SAR, AED, USD, EUR, GBP and many more.
+
+★ YOUR CURRENCY, YOUR MARKET
+Spend, CPM, cost per purchase and order value are shown in your own currency, using benchmarks for your country. Change the market, currency or exchange rate any time in Settings.
 
 ★ PRIVATE BY DESIGN
 Your research stays in your browser. No account, no tracking, no data sent to us. Export everything to CSV or JSON whenever you want.

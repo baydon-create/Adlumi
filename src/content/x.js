@@ -7,7 +7,7 @@
     for (const span of tweet.querySelectorAll('span')) {
       if (span.closest('[data-testid="tweetText"]')) continue;
       const t = span.textContent.trim();
-      if (t === 'Ad' || t === 'Promoted') return true;
+      if (t === 'Ad' || t === 'Promoted' || /^(إعلان|مُ?روَّ?ج)$/.test(t)) return true;
     }
     return !!tweet.querySelector('[data-testid="placementTracking"]') && /\bAd\b/.test(A.text(tweet).slice(0, 200));
   }

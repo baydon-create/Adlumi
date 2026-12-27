@@ -16,11 +16,17 @@ export const DEFAULT_SETTINGS = {
   platforms: Object.fromEntries(Object.keys(PLATFORMS).map((k) => [k, true])),
   graphVersion: 'v23.0',
   graphToken: '',
-  // Estimation assumptions (blank = use built-in benchmarks)
-  marketCountry: 'US',
+  // Estimation assumptions (blank = automatic / built-in benchmarks). Read them through
+  // resolveSettings() in currency.js, which fills in the market and display currency.
+  marketCountry: '',
+  marketChosen: false,
+  displayCurrency: '',
+  fxRate: null, // { code, perUsd }
   cpmOverride: '',
+  cpmOverrideCurrency: '',
   cvrOverride: '',
   aovOverride: '',
+  aovOverrideCurrency: '',
 };
 
 export async function getSettings() {

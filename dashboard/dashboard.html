@@ -69,8 +69,9 @@
         <span id="result-count"></span>
         <span class="spacer"></span>
         <button class="ghost small" id="export-filtered">Export results (CSV)</button>
-        <button class="ghost small" id="hq-filtered" title="Share these results with the Muhra team hub">📤 Send results to Muhra HQ</button>
+        <button class="ghost small" id="hq-filtered" hidden title="Share these results with the Muhra team hub">📤 Send results to Muhra HQ</button>
       </div>
+      <div id="market-note"></div>
       <div id="grid" class="grid"></div>
       <div class="load-more"><button class="ghost" id="more" hidden>Load more</button></div>
     </section>
@@ -123,10 +124,6 @@
         <div id="s-platforms"></div>
       </div>
       <div class="panel">
-        <h3>Muhra HQ</h3>
-        <div id="hq-box"></div>
-      </div>
-      <div class="panel">
         <h3>Meta Ad Library API</h3>
         <p class="sub">Create a token in the <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener">Graph API Explorer</a> after confirming your identity at <a href="https://www.facebook.com/ID" target="_blank" rel="noopener">facebook.com/ID</a>. The token is stored only in this browser.</p>
         <label class="row"><span>Access token</span><input type="password" id="s-token" placeholder="EAAB…" /></label>
@@ -134,11 +131,13 @@
       </div>
       <div class="panel">
         <h3>Estimation model</h3>
-        <p class="sub">Spend, CPM, CPA and revenue for competitor ads are modelled from public signals plus benchmarks. Set your market and, if you know your niche's real numbers, override the benchmarks to sharpen every estimate.</p>
-        <label class="row"><span>Main market (ISO country, used for feed ads)</span><input type="text" id="s-country" maxlength="2" placeholder="US" /></label>
-        <label class="row"><span>CPM override (USD per 1,000 impressions)</span><input type="number" id="s-cpm" min="0" step="0.1" placeholder="auto" /></label>
+        <p class="sub">Spend, CPM, CPA and revenue for competitor ads are modelled from public signals plus benchmarks. Check your market and currency below and, if you know your niche's real numbers, override the benchmarks to sharpen every estimate.</p>
+        <label class="row"><span>Main market (used when an ad's own country isn't known)</span><select id="s-country"></select></label>
+        <label class="row"><span>Show money in</span><select id="s-currency"></select></label>
+        <label class="row" id="s-rate-row"><span id="s-rate-label"></span><input type="number" id="s-rate" min="0" step="any" /></label>
+        <label class="row"><span>CPM override (<b class="s-cur"></b> per 1,000 impressions)</span><input type="number" id="s-cpm" min="0" step="0.1" placeholder="auto" /></label>
         <label class="row"><span>Conversion rate override (%)</span><input type="number" id="s-cvr" min="0" step="0.1" placeholder="auto" /></label>
-        <label class="row"><span>Average order value override (USD)</span><input type="number" id="s-aov" min="0" step="1" placeholder="auto" /></label>
+        <label class="row"><span>Average order value override (<b class="s-cur"></b>)</span><input type="number" id="s-aov" min="0" step="1" placeholder="auto" /></label>
       </div>
       <div class="panel">
         <h3>Data</h3>
@@ -150,6 +149,11 @@
         </div>
         <p class="sub" id="data-status"></p>
       </div>
+      <details class="panel" id="hq-panel">
+        <summary>Muhra team members only: connect Muhra HQ</summary>
+        <p class="sub">This is a private hub for one team. You don't need it, or any account, to use Adlumi.</p>
+        <div id="hq-box"></div>
+      </details>
     </section>
   </main>
 

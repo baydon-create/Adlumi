@@ -3,6 +3,7 @@ import { PLATFORMS, getSettings, saveSettings } from '../src/lib/settings.js';
 import { analyzeLanding } from './analyze.js';
 import * as E from '../src/lib/estimates.js';
 import { renderMarket } from './insights.js';
+import { COUNTRIES, CURRENCIES, RATES_DATE, countryName, currencyForCountry, defaultPerUsd, formatMoney, fromUsd, resolveSettings } from '../src/lib/currency.js';
 import { hqSession, hqLogin, hqLogout, hqSendAds, HQ_APP } from '../src/lib/hq.js';
 
 const DAY = 86400000;
@@ -15,7 +16,7 @@ function h(tag, props = {}, ...children) {
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') node.className = v;
-    else if (k === 'style') Object.assign(node.style, v);
+    else if (k === 'style') for (const [p, x] of Object.entries(v)) p.startsWith('--') ? node.style.setProperty(p, x) : (node.style[p] = x);
     else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
     else node.setAttribute(k, v === true ? '' : v);
   }
@@ -32,7 +33,8 @@ const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : null);
 const runningDays = (ad) => E.runningDays(ad);
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
-const money = (v) => (v == null || !Number.isFinite(v) ? '—' : `$${v < 10 ? v.toFixed(2) : compact.format(v)}`);
+/** Model amounts are in USD; this shows them in the user's display currency. */
+const money = (usd) => formatMoney(usd, SETTINGS.displayCurrency);
 const num = (v) => (v == null || !Number.isFinite(v) ? '—' : v < 10 ? (Math.round(v * 10) / 10).toString() : compact.format(Math.round(v)));
 const pct = (v, d = 1) => (v == null || !Number.isFinite(v) ? '—' : `${(v * 100).toFixed(d)}%`);
 
@@ -48,14 +50,18 @@ function cached(kind, ad, fn) {
 const est = (ad) => cached('e', ad, () => E.estimate(ad, SETTINGS));
 const scoreOf = (ad) => cached('s', ad, () => E.winningScore(ad));
 async function loadSettings() {
-  SETTINGS = await getSettings();
+  SETTINGS = resolveSettings(await getSettings());
   settingsVersion++;
   estCache.clear();
 }
 
 function runningLabel(ad) {
   const d = runningDays(ad);
-  if (ad.startedRunning) return { text: `${d >= 30 ? '🔥 ' : ''}Running ${d}d`, hot: d >= 30 };
+  if (ad.startedRunning) {
+    const verb = ad.active === false ? 'Ran' : 'Running';
+    const more = E.isStale(ad) && ad.active !== false ? '+' : ''; // not seen lately: at least this long
+    return { text: `${d >= 30 ? '🔥 ' : ''}${verb} ${d}d${more}`, hot: d >= 30 };
+  }
   return d > 1 ? { text: `Seen over ${d}d`, hot: d >= 14 } : null;
 }
 
@@ -71,6 +77,22 @@ async function loadAds() {
 }
 
 // ======================= library view =======================
+/** "2026-01-31" -> local midnight (valueAsNumber would be UTC midnight, hours off for most users). */
+function localDay(value, plus = 0) {
+  const [y, m, d] = value.split('-').map(Number);
+  return y ? new Date(y, m - 1, d + plus).getTime() : null;
+}
+
+/** Names the market and currency behind the numbers, with a shortcut to change them. */
+function marketNote() {
+  return h('p', { class: 'sub market-note' },
+    `Estimates in ${SETTINGS.displayCurrency}, for ${countryName(SETTINGS.marketCountry)}${SETTINGS.marketAuto ? ' (detected from your time zone)' : ''} unless an ad's own country is known. `,
+    h('button', { class: 'linklike', onclick: () => (closeDrawer(), show('settings'), $('#s-country').focus()) }, 'Change'));
+}
+function showMarketNote() {
+  $('#market-note').replaceChildren(marketNote());
+}
+
 function readFilters() {
   return {
     q: $('#f-q').value.trim().toLowerCase(),
@@ -78,8 +100,8 @@ function readFilters() {
     media: $('#f-media').value,
     cta: $('#f-cta').value,
     sort: $('#f-sort').value,
-    from: $('#f-from').valueAsNumber || null,
-    to: $('#f-to').valueAsNumber ? $('#f-to').valueAsNumber + DAY : null,
+    from: localDay($('#f-from').value),
+    to: localDay($('#f-to').value, 1),
     minDays: Number($('#f-days').value) || 0,
     minSeen: Number($('#f-seen').value) || 0,
     tag: $('#f-tag').value.trim().toLowerCase(),
@@ -195,7 +217,9 @@ function card(ad, { onSave } = {}) {
   const eng = E.engagementStats(ad);
   const meta = h('div', { class: 'meta' },
     h('span', { class: `score s${score >= 70 ? 'hi' : score >= 45 ? 'mid' : 'lo'}`, title: 'Winning score (0–100)' }, `⚡ ${score}`),
-    e.spend && h('span', { class: `pill${e.confidenceScore < 0.25 ? ' weak' : ''}`, title: `Est. spend ${money(e.spend.lo)}–${money(e.spend.hi)} · ${e.confidence} confidence` }, `~${money(e.spend.mid)} spent`),
+    e.spend && (e.confidenceScore < 0.25
+      ? h('span', { class: 'pill weak', title: 'No public reach data for this ad. This is a rough guess from how long it has run.' }, `Spend guess ${money(e.spend.lo)}–${money(e.spend.hi)}`)
+      : h('span', { class: 'pill', title: `Estimated spend ${money(e.spend.lo)}–${money(e.spend.hi)} · ${e.confidence} confidence` }, `Est. ${money(e.spend.mid)} spent`)),
     eng.hasData && h('span', { class: 'pill', title: 'Visible engagements' }, `💬 ${num(eng.total)}`),
     running && h('span', { class: `pill${running.hot ? ' hot' : ''}` }, running.text),
     !onSave && (ad.seenCount || 1) > 1 && h('span', { class: 'pill', title: 'Times you were shown this ad' }, `Seen ×${ad.seenCount}`),
@@ -324,6 +348,7 @@ async function openDrawer(id) {
       fact('Placement', ad.extra?.placement?.replace(/_/g, ' ')),
       fact('Search keyword', ad.extra?.keyword),
       fact('Started running', ad.startedRunning && `${fmtDate(Date.parse(ad.startedRunning))} (${runningDays(ad)} days)`),
+      fact('Stopped', ad.active === false && ad.extra?.stoppedAt && fmtDate(Date.parse(ad.extra.stoppedAt))),
       fact('Status', ad.active === true ? 'Active' : ad.active === false ? 'Inactive' : null),
       fact('Ad variations', ad.extra?.adsUsingCreative),
       fact('Reach (EU)', ad.extra?.euReach?.toLocaleString?.()),
@@ -339,7 +364,7 @@ async function openDrawer(id) {
       h('button', { class: 'ghost', onclick: (e) => copyText(e.currentTarget, [ad.headline, ad.text].filter(Boolean).join('\n\n')) }, 'Copy ad copy'),
       fav,
       analyzeBtn,
-      hqButton([ad])
+      hqSignedIn && hqButton([ad])
     ),
     analysisBox,
     h('label', { class: 'field' }, 'Tags (comma separated)', tags),
@@ -390,8 +415,12 @@ function performanceSection(ad, onIndustry) {
     h('div', { class: 'perf-meta' },
       h('span', { class: `conf c-${e.confidence.toLowerCase().replace(' ', '-')}` }, `${e.confidence} confidence`),
       h('span', { class: 'pill' }, `Signal: ${e.method}`),
-      h('span', { class: 'pill' }, `Market: ${e.country}`),
+      h('span', { class: 'pill' }, `Market: ${countryName(e.country)}`),
       h('label', { class: 'pill ind' }, 'Industry ', industrySel)),
+    e.confidenceScore < 0.25 && h('p', { class: 'notice' }, e.method === 'Longevity prior'
+      ? 'Rough guess: this ad shows no public reach or engagement, so the figures come only from how long it has run and typical budgets. They are not the advertiser\'s real numbers.'
+      : 'Rough guess based on benchmarks only. These are not the advertiser\'s real numbers.'),
+    marketNote(),
     h('table', { class: 'est' },
       h('thead', {}, h('tr', {}, h('th'), h('th', { class: 'num' }, 'Low'), h('th', { class: 'num' }, 'Likely'), h('th', { class: 'num' }, 'High'))),
       h('tbody', {},
@@ -462,7 +491,7 @@ function audienceSection(ad) {
     a?.ages && h('div', { class: 'bars' }, list(a.ages).map(([k, v]) =>
       h('div', { class: 'bar' }, h('div', { class: 'label' }, h('i', { style: { width: `${(v / sum(a.ages)) * 100}%` } }), h('span', {}, k)), h('b', {}, pct(v / sum(a.ages), 0))))),
     a?.genders && h('p', { class: 'sub' }, list(a.genders).map(([k, v]) => `${k} ${pct(v / sum(a.genders), 0)}`).join(' · ')),
-    a?.countries && h('p', { class: 'sub' }, `Top countries: ${list(a.countries).slice(0, 6).map(([k, v]) => `${k} (${num(v)})`).join(', ')}`));
+    a?.countries && h('p', { class: 'sub' }, `Top locations: ${list(a.countries).slice(0, 6).map(([k, v]) => `${k} (${E.isShares(a.countries) ? pct(v, 0) : num(v)})`).join(', ')}`));
 }
 
 function messagingSection(ad) {
@@ -502,6 +531,7 @@ function renderAnalysis(box, r) {
       r.shopify.newest?.length && h('div', { class: 'sub' }, 'Newest products: ',
         ...r.shopify.newest.flatMap((p, i) => [i ? ', ' : '', h('a', { href: p.url, target: '_blank', rel: 'noopener noreferrer' }, p.title)]))
     ),
+    r.prices?.length && !(r.v >= 2) && h('div', { class: 'notice' }, 'Analyzed with an older version that could misread prices. Analyze the page again to use its prices in the estimate.'),
     h('div', { class: 'sub', style: { marginTop: '6px' } }, `Analyzed ${new Date(r.analyzedAt).toLocaleString()}`)
   );
 }
@@ -557,12 +587,14 @@ function compactAudience(a) {
       countries[c.country] = (countries[c.country] || 0) + total;
     }
   }
-  for (const d of a.demographic_distribution || []) {
+  // Political ads report shares (0–1) instead of people; never mix the two in one total.
+  const hasReach = Object.keys(ages).length > 0;
+  for (const d of hasReach ? [] : a.demographic_distribution || []) {
     const share = parseFloat(d.percentage) || 0;
     ages[d.age] = (ages[d.age] || 0) + share;
     genders[d.gender] = (genders[d.gender] || 0) + share;
   }
-  for (const r of a.delivery_by_region || []) countries[r.region] = (countries[r.region] || 0) + (parseFloat(r.percentage) || 0);
+  for (const r of hasReach ? [] : a.delivery_by_region || []) countries[r.region] = (countries[r.region] || 0) + (parseFloat(r.percentage) || 0);
   return Object.keys(ages).length || Object.keys(countries).length ? { ages, genders, countries } : undefined;
 }
 let apiNext = null;
@@ -583,13 +615,14 @@ function fromApi(a) {
     landingDomain: /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(caption) ? caption.toLowerCase().replace(/^www\./, '') : '',
     postUrl: `https://www.facebook.com/ads/library/?id=${a.id}`,
     startedRunning: (a.ad_delivery_start_time || '').slice(0, 10),
-    active: !a.ad_delivery_stop_time,
+    active: !(Date.parse(a.ad_delivery_stop_time) < Date.now()), // a future stop date is only scheduled
     mediaType: 'text',
     mediaUrls: [],
     firstSeen: Date.now(),
     lastSeen: Date.now(),
     extra: {
       libraryId: a.id,
+      stoppedAt: (a.ad_delivery_stop_time || '').slice(0, 10) || undefined,
       landingDomainOnly: true, // the API exposes the display domain, never the full destination URL
       publisherPlatforms: a.publisher_platforms,
       languages: a.languages,
@@ -695,6 +728,7 @@ async function apiSearch(more = false) {
 
 // ======================= insights =======================
 const marketCtx = {
+  marketNote, settings: () => SETTINGS, currency: () => SETTINGS.displayCurrency,
   h, setChildren, openDrawer, showDrawer, closeDrawer, est, scoreOf, fmtDate, money, num, pct, download,
   toCsvRows: (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\n'),
 };
@@ -736,7 +770,7 @@ async function hqRow(ad) {
 async function sendToHq(list, btn) {
   const label = btn ? btn.textContent : '';
   try {
-    if (!(await hqSession())) { alert('Sign in to Muhra HQ first: Settings → Muhra HQ.'); location.hash = '#settings'; return; }
+    if (!(await hqSession())) { alert('Sign in to Muhra HQ first: Settings → Muhra HQ.'); closeDrawer(); show('settings'); return; }
     if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
     const rows = [];
     for (const ad of list) rows.push(await hqRow(ad));
@@ -749,13 +783,21 @@ async function sendToHq(list, btn) {
     if (btn) setTimeout(() => { btn.disabled = false; btn.textContent = label; }, 2500);
   }
 }
+// Muhra HQ is one team's private hub, so its buttons stay hidden for everyone who isn't signed in to it.
+let hqSignedIn = false;
+async function syncHq() {
+  hqSignedIn = !!(await hqSession());
+  $('#hq-filtered').hidden = !hqSignedIn;
+}
 function hqButton(list) {
   return h('button', { class: 'ghost', title: 'Share with the Muhra team hub', onclick: (e) => sendToHq(list, e.currentTarget) }, '📤 Send to Muhra HQ');
 }
 async function renderHq() {
   const box = $('#hq-box'); if (!box) return;
+  await syncHq();
   const s = await hqSession();
   if (s) {
+    $('#hq-panel').open = true;
     const favs = ADS.filter((a) => a.favorite);
     box.replaceChildren(
       h('p', { class: 'sub' }, `Signed in as ${s.member?.name || 'team member'}. Ads you send appear for the whole team in Muhra HQ → Adlumi ads.`),
@@ -789,10 +831,7 @@ async function renderSettings() {
   $('#s-thumbs').checked = s.thumbnails;
   $('#s-token').value = s.graphToken;
   $('#s-version').value = s.graphVersion;
-  $('#s-country').value = s.marketCountry || '';
-  $('#s-cpm').value = s.cpmOverride || '';
-  $('#s-cvr').value = s.cvrOverride || '';
-  $('#s-aov').value = s.aovOverride || '';
+  renderModelSettings(s);
   $('#s-platforms').replaceChildren(
     ...Object.entries(PLATFORMS).map(([k, p]) => {
       const input = h('input', { type: 'checkbox' });
@@ -806,6 +845,29 @@ async function renderSettings() {
   );
 }
 
+/** Market, currency, exchange rate and overrides. SETTINGS holds the resolved values, `s` what is stored. */
+function renderModelSettings(s) {
+  const cur = SETTINGS.displayCurrency;
+  const byName = (a, b) => a[1].localeCompare(b[1]);
+  $('#s-country').replaceChildren(
+    h('option', { value: '' }, SETTINGS.marketAuto ? `Automatic (${countryName(SETTINGS.marketCountry)})` : 'Automatic (from your time zone)'),
+    ...[...new Set([...COUNTRIES, SETTINGS.marketCountry])].map((c) => [c, countryName(c)]).sort(byName).map(([c, name]) => h('option', { value: c }, name)));
+  $('#s-country').value = SETTINGS.marketAuto ? '' : SETTINGS.marketCountry;
+  $('#s-currency').replaceChildren(
+    h('option', { value: '' }, `Same as market (${currencyForCountry(SETTINGS.marketCountry)})`),
+    ...[...CURRENCIES].sort().map((c) => h('option', { value: c }, c)));
+  $('#s-currency').value = s.displayCurrency || '';
+  $('#s-rate-row').hidden = cur === 'USD';
+  $('#s-rate-label').textContent = `Exchange rate: 1 USD in ${cur}`;
+  $('#s-rate').value = s.fxRate?.code === cur ? s.fxRate.perUsd : '';
+  $('#s-rate').placeholder = `${defaultPerUsd(cur)} (${RATES_DATE})`;
+  document.querySelectorAll('.s-cur').forEach((n) => (n.textContent = cur));
+  const local = (usd) => (usd ? +fromUsd(usd, cur).toFixed(2) : '');
+  $('#s-cpm').value = local(SETTINGS.cpmOverride);
+  $('#s-cvr').value = s.cvrOverride || '';
+  $('#s-aov').value = local(SETTINGS.aovOverride);
+}
+
 function bindSettings() {
   $('#s-enabled').addEventListener('change', (e) => saveSettings({ paused: !e.target.checked }));
   $('#s-badges').addEventListener('change', (e) => saveSettings({ badges: e.target.checked }));
@@ -815,17 +877,21 @@ function bindSettings() {
   const model = async (patch) => {
     await saveSettings(patch);
     await loadSettings();
+    renderModelSettings(await getSettings());
+    showMarketNote();
     applyFilters();
   };
-  $('#s-country').addEventListener('change', (e) => model({ marketCountry: e.target.value.trim().toUpperCase() || 'US' }));
-  $('#s-cpm').addEventListener('change', (e) => model({ cpmOverride: e.target.value }));
+  $('#s-country').addEventListener('change', (e) => model({ marketCountry: e.target.value, marketChosen: !!e.target.value }));
+  $('#s-currency').addEventListener('change', (e) => model({ displayCurrency: e.target.value }));
+  $('#s-rate').addEventListener('change', (e) => model({ fxRate: Number(e.target.value) > 0 ? { code: SETTINGS.displayCurrency, perUsd: Number(e.target.value) } : null }));
+  $('#s-cpm').addEventListener('change', (e) => model({ cpmOverride: e.target.value, cpmOverrideCurrency: SETTINGS.displayCurrency }));
   $('#s-cvr').addEventListener('change', (e) => model({ cvrOverride: e.target.value }));
-  $('#s-aov').addEventListener('change', (e) => model({ aovOverride: e.target.value }));
+  $('#s-aov').addEventListener('change', (e) => model({ aovOverride: e.target.value, aovOverrideCurrency: SETTINGS.displayCurrency }));
 
   $('#export-json').addEventListener('click', () => download('adlumi-ads.json', JSON.stringify(ADS, null, 2), 'application/json'));
   $('#export-csv').addEventListener('click', () => download('adlumi-ads.csv', toCsv(ADS), 'text/csv'));
   $('#export-filtered').addEventListener('click', () => download('adlumi-results.csv', toCsv(filtered), 'text/csv'));
-  const hqf = $('#hq-filtered'); if (hqf) hqf.addEventListener('click', (e) => { if (filtered.length > 100 && !confirm(`Send ${filtered.length} ads to Muhra HQ?`)) return; sendToHq(filtered.slice(0, 300), e.currentTarget); });
+  const hqf = $('#hq-filtered'); if (hqf) hqf.addEventListener('click', (e) => { const list = filtered.slice(0, 300); if (list.length > 100 && !confirm(`Send ${filtered.length > 300 ? `the first 300 of ${filtered.length}` : list.length} ads to Muhra HQ?`)) return; sendToHq(list, e.currentTarget); });
   $('#import').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -851,13 +917,13 @@ function bindSettings() {
 const CSV_COLUMNS = ['id', 'platform', 'advertiser', 'headline', 'text', 'cta', 'landingUrl', 'landingDomain', 'mediaType',
   'postUrl', 'startedRunning', 'active', 'firstSeen', 'lastSeen', 'seenCount', 'favorite', 'tags', 'notes', 'keyword', 'mediaUrl',
   'winningScore', 'industry', 'daysRunning', 'reactions', 'comments', 'shares', 'views', 'estImpressions', 'estSpendLow', 'estSpend',
-  'estSpendHigh', 'estCpm', 'estCpc', 'estCpa', 'estRoas', 'estConfidence', 'estMethod', 'angles', 'offers'];
+  'estSpendHigh', 'estCpm', 'estCpc', 'estCpa', 'currency', 'estRoas', 'estConfidence', 'estMethod', 'angles', 'offers'];
 
 function csvCell(v) {
   const s = v == null ? '' : String(v);
   // Leading =,+,-,@ would be evaluated as formulas by spreadsheet apps
   const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 function toCsv(list) {
@@ -869,12 +935,13 @@ function toCsv(list) {
     if (c === 'mediaUrl') return cell(a.mediaUrls?.[0]);
     const e = est(a);
     const r = (x) => (x ? Math.round(x.mid * 100) / 100 : '');
+    const m = (usd) => (usd == null ? '' : Math.round(fromUsd(usd, SETTINGS.displayCurrency) * 100) / 100);
     const derived = {
       winningScore: scoreOf(a).score, industry: e.industry.label, daysRunning: e.days,
       reactions: a.extra?.engagement?.reactions ?? a.extra?.engagement?.likes, comments: a.extra?.engagement?.comments,
       shares: a.extra?.engagement?.shares, views: a.extra?.engagement?.views,
-      estImpressions: e.impressions ? Math.round(e.impressions.mid) : '', estSpendLow: e.spend ? Math.round(e.spend.lo) : '',
-      estSpend: r(e.spend), estSpendHigh: e.spend ? Math.round(e.spend.hi) : '', estCpm: r(e.cpm), estCpc: r(e.cpc), estCpa: r(e.cpa),
+      estImpressions: e.impressions ? Math.round(e.impressions.mid) : '', estSpendLow: m(e.spend?.lo),
+      estSpend: m(e.spend?.mid), estSpendHigh: m(e.spend?.hi), estCpm: m(e.cpm?.mid), estCpc: m(e.cpc?.mid), estCpa: m(e.cpa?.mid), currency: SETTINGS.displayCurrency,
       estRoas: r(e.roas), estConfidence: e.confidence, estMethod: e.method, angles: E.anglesOf(a).join('; '), offers: E.offersOf(a).join('; '),
     };
     if (c in derived) return cell(derived[c]);
@@ -884,7 +951,7 @@ function toCsv(list) {
 }
 
 function download(name, content, type) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
+  const url = URL.createObjectURL(new Blob([type === 'text/csv' ? '\uFEFF' : '', content], { type })); // the BOM makes Excel read Arabic correctly
   h('a', { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
@@ -907,6 +974,7 @@ async function refresh() {
 function routeHash() {
   const hash = decodeURIComponent(location.hash.slice(1));
   if (hash === 'welcome') $('#welcome').hidden = false;
+  if (hash === 'settings') show('settings');
   if (hash.startsWith('q=')) {
     $('#f-q').value = hash.slice(2);
     applyFilters();
@@ -946,6 +1014,8 @@ async function boot() {
   });
 
   await loadSettings();
+  await syncHq();
+  showMarketNote();
   await refresh();
   routeHash();
   addEventListener('hashchange', routeHash);

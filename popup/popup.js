@@ -5,13 +5,13 @@ const $ = (id) => document.getElementById(id);
 const dashboard = (hash = '') => chrome.tabs.create({ url: chrome.runtime.getURL(`dashboard/dashboard.html${hash}`) });
 
 const SITE_PLATFORM = [
-  [/facebook\.com\/ads\/library/, 'adlibrary'],
-  [/facebook\.com/, 'facebook'],
+  [/^https:\/\/[a-z.]*facebook\.com\/ads\/library/, 'adlibrary'],
+  [/^https:\/\/[a-z.]*facebook\.com/, 'facebook'],
   [/instagram\.com/, 'instagram'],
   [/youtube\.com/, 'youtube'],
   [/linkedin\.com/, 'linkedin'],
   [/reddit\.com/, 'reddit'],
-  [/(x|twitter)\.com/, 'x'],
+  [/^https:\/\/(www\.)?(x|twitter)\.com/, 'x'],
   [/google\.com\/search/, 'google'],
 ];
 
