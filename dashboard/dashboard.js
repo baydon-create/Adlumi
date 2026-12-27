@@ -961,6 +961,7 @@ function download(name, content, type) {
 
 // ======================= navigation & boot =======================
 function show(view) {
+  scrollTo(0, 0);
   document.querySelectorAll('.view').forEach((v) => (v.hidden = v.id !== `view-${view}`));
   document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   if (view === 'insights') renderInsights();
