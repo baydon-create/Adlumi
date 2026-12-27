@@ -1,18 +1,26 @@
 // Usage: node scripts/store-assets.mjs   (needs Node and Playwright with Chromium)
 // Renders the Chrome Web Store screenshots (1280x800) and promo tiles (440x280, 1400x560)
-// into store/assets/, from the real extension driven with fictional demo data
+// into store/assets/, from the public store build (no Muhra HQ) of the real extension driven with fictional demo data
 // (scripts/promo-video/seed.js). Advertisers and numbers are made up.
 import { chromium } from 'playwright';
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const OUT = `${ROOT}/store/assets`;
 const b64 = (file) => fs.readFileSync(file).toString('base64');
 const FONT = `data:font/woff2;base64,${b64(`${ROOT}/fonts/outfit-latin-wght-normal.woff2`)}`;
 
+// Same changes as scripts/package.sh, so the images show what store users get.
+const PUB = fs.mkdtempSync(path.join(os.tmpdir(), 'adlumi-public-'));
+for (const p of ['manifest.json', 'icons', 'fonts', 'popup', 'dashboard', 'src']) fs.cpSync(`${ROOT}/${p}`, `${PUB}/${p}`, { recursive: true });
+fs.rmSync(`${PUB}/src/lib/hq.js`);
+fs.writeFileSync(`${PUB}/src/lib/build.js`, 'export const TEAM_BUILD = false;\n');
+
 const ctx = await chromium.launchPersistentContext('', {
   headless: true, channel: 'chromium', viewport: { width: 1440, height: 777 }, deviceScaleFactor: 1.5, colorScheme: 'light',
-  args: [`--disable-extensions-except=${ROOT}`, `--load-extension=${ROOT}`, '--force-color-profile=srgb', '--hide-scrollbars'],
+  args: [`--disable-extensions-except=${PUB}`, `--load-extension=${PUB}`, '--force-color-profile=srgb', '--hide-scrollbars'],
 });
 let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker');
 const extId = sw.url().split('/')[2];
@@ -27,10 +35,16 @@ const dash = await ctx.newPage();
 await dash.goto(`chrome-extension://${extId}/dashboard/dashboard.html`);
 await dash.evaluate(eval(fs.readFileSync(`${ROOT}/scripts/promo-video/seed.js`, 'utf8')), 0);
 await dash.evaluate(() => localStorage.setItem('welcomeDismissed', '1'));
-await dash.reload();
-await dash.waitForTimeout(900);
-await dash.evaluate(() => document.querySelector('#welcome')?.setAttribute('hidden', ''));
+const useMarket = async (country) => { // a chosen market, so the images don't depend on this machine's time zone
+  await dash.evaluate(async (marketCountry) => (await import('../src/lib/settings.js')).saveSettings({ marketCountry, marketChosen: true }), country);
+  await dash.reload();
+  await dash.waitForTimeout(900);
+  await dash.evaluate(() => document.querySelector('#welcome')?.setAttribute('hidden', ''));
+};
+await useMarket('US');
 await grab(dash, 'library');
+
+await useMarket('EG'); // the estimates image shows local currency
 
 await dash.locator('.card').first().click();
 await dash.waitForTimeout(600);
@@ -42,6 +56,7 @@ await dash.evaluate(() => {
 await dash.waitForTimeout(200);
 await grab(dash, 'estimates');
 await dash.evaluate(() => document.querySelector('#drawer .close').click());
+await useMarket('US');
 
 await dash.click('.nav button[data-view="insights"]');
 await dash.waitForTimeout(700);
@@ -105,7 +120,7 @@ const shot = (title, sub, key) => `<div class="bg" style="width:1280px;height:80
 const SHOTS = [
   ['screenshot-1-library', 'Every competitor ad you scroll past, <span class="accent">saved and ranked.</span>', 'Facebook, Instagram, YouTube, LinkedIn, Reddit, X and Google Search, sorted by winning score.', 'library'],
   ['screenshot-2-adlibrary', 'See how long every Meta ad <span class="accent">has been running.</span>', 'Long-running ads are usually the profitable ones. Save them from the Ad Library in one click.', 'adlibrary'],
-  ['screenshot-3-estimates', 'Estimated spend, reach and ROAS <span class="accent">for any ad.</span>', 'Modelled ranges from public signals and benchmarks, with every assumption shown.', 'estimates'],
+  ['screenshot-3-estimates', 'Estimated spend and ROAS, <span class="accent">in your own currency.</span>', 'Modelled ranges from public signals and benchmarks, with every assumption shown.', 'estimates'],
   ['screenshot-4-market', 'Who owns your market, <span class="accent">and which angles win.</span>', 'Share of voice, winning ads, offers, formats and hooks for any keyword or niche.', 'market'],
   ['screenshot-5-competitor', 'A full breakdown of <span class="accent">any competitor.</span>', 'Launch cadence, platforms, angles, offers, landing pages and their best ads.', 'competitor'],
 ];
@@ -141,3 +156,4 @@ for (const [file, w, h, body] of [['promo-small-440x280', 440, 280, small], ['pr
   console.log('wrote', file);
 }
 await ctx.close();
+fs.rmSync(PUB, { recursive: true, force: true });
